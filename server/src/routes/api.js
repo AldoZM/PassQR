@@ -43,6 +43,16 @@ function getLocalIp() {
   return '192.168.100.4';
 }
 
+/**
+ * Quita la llave HMAC antes de responder. Es lo unico que impide falsificar
+ * el QR: si sale de la API, cualquiera puede generar tokens validos.
+ */
+function sinLlave(sesion) {
+  if (!sesion) return sesion;
+  const { secret_key, ...publica } = sesion;
+  return publica;
+}
+
 export function createApiRouter(io) {
   const router = express.Router();
 
@@ -60,7 +70,7 @@ export function createApiRouter(io) {
         FROM sessions s
         ORDER BY s.created_at DESC
       `).all();
-      res.json(sessions);
+      res.json(sessions.map(sinLlave));
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
@@ -85,7 +95,7 @@ export function createApiRouter(io) {
       stmt.run(id, subject, group_id, date, secret_key, Number(rotation_interval), Number(late_threshold_minutes));
 
       const newSession = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id);
-      res.status(201).json(newSession);
+      res.status(201).json(sinLlave(newSession));
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
@@ -115,7 +125,7 @@ export function createApiRouter(io) {
       const absents = allGroupStudents.filter(st => !attendedMatriculas.has(st.matricula));
 
       res.json({
-        session,
+        session: sinLlave(session),
         attendances,
         absents,
         totalGroup: allGroupStudents.length,
@@ -497,7 +507,7 @@ export function createApiRouter(io) {
         totalSessions,
         totalStudents,
         totalAttendances,
-        recentSessions
+        recentSessions: recentSessions.map(sinLlave)
       });
     } catch (err) {
       res.status(500).json({ error: err.message });

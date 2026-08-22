@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import QRScannerModal from './QRScannerModal';
 import { api } from '../services/api';
+import { obtenerHuellaDispositivo } from '../services/device';
 
 export default function StudentView({ initialToken }) {
   const [matricula, setMatricula] = useState(() => localStorage.getItem('asistencia_matricula') || '');
@@ -122,7 +123,7 @@ export default function StudentView({ initialToken }) {
     setStatusMessage(null);
 
     try {
-      const deviceFingerprint = navigator.userAgent.substring(0, 50) + '_' + screen.width;
+      const deviceFingerprint = obtenerHuellaDispositivo();
 
       const res = await api.scanAttendance({
         token: cleanToken,

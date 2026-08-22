@@ -17,6 +17,7 @@ import {
   Moon, 
   Trash2, 
   Download, 
+  ShieldAlert, 
   X
 } from 'lucide-react';
 import { api, socket } from '../services/api';
@@ -39,6 +40,7 @@ export default function TeacherDashboard() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [isLightMode, setIsLightMode] = useState(false); // High brightness mode for sunlight projectors
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [deviceAlerts, setDeviceAlerts] = useState([]);
 
   // Manual Checkin Form
   const [manualMatricula, setManualMatricula] = useState('');
@@ -97,13 +99,28 @@ export default function TeacherDashboard() {
       });
     };
 
+    const handleDeviceBlocked = (payload) => {
+      setDeviceAlerts(prev => [
+        {
+          id: `${payload.matriculaBloqueada}-${payload.timestamp}`,
+          matriculaBloqueada: payload.matriculaBloqueada,
+          matriculaOriginal: payload.matriculaOriginal,
+          nombreOriginal: payload.nombreOriginal,
+          hora: new Date(payload.timestamp).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+        },
+        ...prev.filter(a => a.matriculaBloqueada !== payload.matriculaBloqueada)
+      ].slice(0, 5));
+    };
+
     socket.on('token_refresh', handleTokenRefresh);
     socket.on('new_attendance', handleNewAttendance);
+    socket.on('device_blocked', handleDeviceBlocked);
 
     return () => {
       socket.emit('leave_session', activeSession.id);
       socket.off('token_refresh', handleTokenRefresh);
       socket.off('new_attendance', handleNewAttendance);
+      socket.off('device_blocked', handleDeviceBlocked);
     };
   }, [activeSession?.id]);
 
@@ -118,6 +135,7 @@ export default function TeacherDashboard() {
       });
       setActiveSession(created);
       setAttendances([]);
+      setDeviceAlerts([]);
       loadInitialSessions();
     } catch (err) {
       alert('Error al iniciar: ' + err.message);
@@ -434,6 +452,39 @@ export default function TeacherDashboard() {
                   {attendances.length}
                 </div>
               </div>
+
+              {/* Alertas: intentos bloqueados de pasar lista por un companero */}
+              {deviceAlerts.length > 0 && (
+                <div className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-amber-300 uppercase tracking-wider flex items-center gap-2">
+                      <ShieldAlert className="w-4 h-4" />
+                      Intentos bloqueados
+                    </h4>
+                    <button
+                      onClick={() => setDeviceAlerts([])}
+                      className="text-amber-400/70 hover:text-amber-200 transition"
+                      title="Descartar alertas"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    {deviceAlerts.map((alerta) => (
+                      <div key={alerta.id} className="text-[11px] leading-relaxed text-amber-100/90">
+                        <span className="font-bold">{alerta.matriculaBloqueada}</span> intento registrarse
+                        a las {alerta.hora} desde el mismo telefono que ya uso{' '}
+                        <span className="font-bold">{alerta.nombreOriginal || alerta.matriculaOriginal}</span>.
+                      </div>
+                    ))}
+                  </div>
+
+                  <p className="text-[10px] text-amber-400/70">
+                    Si el caso es legitimo, registralo con el Pase Manual.
+                  </p>
+                </div>
+              )}
 
               {/* Lista en Vivo */}
               <div className="space-y-2">
