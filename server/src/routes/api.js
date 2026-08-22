@@ -4,6 +4,7 @@ import os from 'os';
 import XLSX from 'xlsx';
 import db from '../db.js';
 import { validateSessionToken, generateSessionToken } from '../tokenManager.js';
+import { pinEsValido } from '../pinProfesor.js';
 
 function getAllValidIps() {
   const interfaces = os.networkInterfaces();
@@ -53,6 +54,30 @@ function sinLlave(sesion) {
   return publica;
 }
 
+/**
+ * Rutas que solo el profesor puede tocar.
+ *
+ * El PIN se acepta por encabezado x-teacher-pin o por query ?pin=, porque la
+ * descarga del Excel se abre con window.open y no puede mandar encabezados.
+ */
+function exigirProfesor(req, res, next) {
+  const pinConfigurado = process.env.TEACHER_PIN;
+
+  if (!pinConfigurado) {
+    return res.status(503).json({
+      error: 'El servidor no tiene TEACHER_PIN configurado. Define TEACHER_PIN en server/.env y reinicia el servidor.'
+    });
+  }
+
+  const pinRecibido = req.get('x-teacher-pin') || req.query.pin;
+
+  if (!pinRecibido || !pinEsValido(pinRecibido)) {
+    return res.status(401).json({ error: 'PIN de profesor invalido o ausente.' });
+  }
+
+  next();
+}
+
 export function createApiRouter(io) {
   const router = express.Router();
 
@@ -61,7 +86,7 @@ export function createApiRouter(io) {
   // ==========================================
 
   // List all sessions
-  router.get('/sessions', (req, res) => {
+  router.get('/sessions', exigirProfesor, (req, res) => {
     try {
       const sessions = db.prepare(`
         SELECT s.*, 
@@ -77,7 +102,7 @@ export function createApiRouter(io) {
   });
 
   // Create a new session
-  router.post('/sessions', (req, res) => {
+  router.post('/sessions', exigirProfesor, (req, res) => {
     try {
       const { subject, group_id, rotation_interval = 8, late_threshold_minutes = 15 } = req.body;
       if (!subject || !group_id) {
@@ -102,7 +127,7 @@ export function createApiRouter(io) {
   });
 
   // Get session details with real-time attendances and absent list
-  router.get('/sessions/:id', (req, res) => {
+  router.get('/sessions/:id', exigirProfesor, (req, res) => {
     try {
       const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(req.params.id);
       if (!session) {
@@ -137,7 +162,7 @@ export function createApiRouter(io) {
   });
 
   // Toggle active status (close or reopen session)
-  router.patch('/sessions/:id/status', (req, res) => {
+  router.patch('/sessions/:id/status', exigirProfesor, (req, res) => {
     try {
       const { is_active } = req.body;
       const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(req.params.id);
@@ -282,7 +307,7 @@ export function createApiRouter(io) {
   });
 
   // Teacher Manual Check-in / Toggle
-  router.post('/attendances/manual', (req, res) => {
+  router.post('/attendances/manual', exigirProfesor, (req, res) => {
     try {
       const { session_id, matricula, name, status = 'present' } = req.body;
       if (!session_id || !matricula) {
@@ -322,7 +347,7 @@ export function createApiRouter(io) {
   });
 
   // Delete attendance
-  router.delete('/attendances/:id', (req, res) => {
+  router.delete('/attendances/:id', exigirProfesor, (req, res) => {
     try {
       const attendance = db.prepare('SELECT * FROM attendances WHERE id = ?').get(req.params.id);
       if (!attendance) return res.status(404).json({ error: 'Registro no encontrado.' });
@@ -344,7 +369,7 @@ export function createApiRouter(io) {
   // ==========================================
   // EXPORT TO EXCEL (.xlsx)
   // ==========================================
-  router.get('/sessions/:id/export-excel', (req, res) => {
+  router.get('/sessions/:id/export-excel', exigirProfesor, (req, res) => {
     try {
       const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(req.params.id);
       if (!session) return res.status(404).json({ error: 'Sesión no encontrada.' });
@@ -428,7 +453,7 @@ export function createApiRouter(io) {
   // ==========================================
   // STUDENTS MANAGEMENT
   // ==========================================
-  router.get('/students', (req, res) => {
+  router.get('/students', exigirProfesor, (req, res) => {
     try {
       const { group_id } = req.query;
       let students;
@@ -443,7 +468,7 @@ export function createApiRouter(io) {
     }
   });
 
-  router.post('/students', (req, res) => {
+  router.post('/students', exigirProfesor, (req, res) => {
     try {
       const { matricula, name, group_id = 'Grupo 1', email } = req.body;
       if (!matricula || !name) return res.status(400).json({ error: 'Matrícula y nombre requeridos.' });
@@ -457,7 +482,7 @@ export function createApiRouter(io) {
   });
 
   // Bulk import students for a group
-  router.post('/students/bulk', (req, res) => {
+  router.post('/students/bulk', exigirProfesor, (req, res) => {
     try {
       const { group_id, students } = req.body;
       if (!group_id || !Array.isArray(students)) {
@@ -489,7 +514,7 @@ export function createApiRouter(io) {
   });
 
   // Overview stats across all sessions
-  router.get('/stats/overview', (req, res) => {
+  router.get('/stats/overview', exigirProfesor, (req, res) => {
     try {
       const totalSessions = db.prepare('SELECT COUNT(*) as c FROM sessions').get().c;
       const totalStudents = db.prepare('SELECT COUNT(*) as c FROM students').get().c;
@@ -526,7 +551,7 @@ export function createApiRouter(io) {
   });
 
   // Get network IP info for QR code URL generation
-  router.get('/network-info', (req, res) => {
+  router.get('/network-info', exigirProfesor, (req, res) => {
     const localIp = getLocalIp();
     const allIps = getAllValidIps();
     res.json({

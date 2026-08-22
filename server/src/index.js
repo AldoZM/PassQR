@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express from 'express';
 import http from 'http';
 import { Server } from 'socket.io';
@@ -6,10 +7,14 @@ import path from 'path';
 import { fileURLToPath } from 'url';
 import db from './db.js';
 import { createApiRouter } from './routes/api.js';
-import { generateSessionToken } from './tokenManager.js';
+import { asegurarPinProfesor } from './pinProfesor.js';
+import { registrarSockets, iniciarEmisorDeTokens } from './sockets.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
+
+// Se genera en el primer arranque y queda guardado en server/.env
+const PIN_PROFESOR = asegurarPinProfesor();
 
 const app = express();
 const server = http.createServer(app);
@@ -34,48 +39,9 @@ const io = new Server(server, {
 // Attach API routes
 app.use('/api', createApiRouter(io));
 
-// Socket.io connection handling
-const activeSessionSockets = new Map(); // sessionId -> Set of socket IDs
-
-io.on('connection', (socket) => {
-  console.log(`🔌 Cliente conectado: ${socket.id}`);
-
-  // Teacher joins session room to receive live check-ins and tokens
-  socket.on('join_session', (sessionId) => {
-    socket.join(`session:${sessionId}`);
-    console.log(`📡 Socket ${socket.id} se unió a la sesión ${sessionId}`);
-
-    // Immediately send current token
-    const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId);
-    if (session && session.is_active) {
-      const tokenData = generateSessionToken(session.id, session.secret_key, session.rotation_interval);
-      socket.emit('token_refresh', tokenData);
-    }
-  });
-
-  socket.on('leave_session', (sessionId) => {
-    socket.leave(`session:${sessionId}`);
-  });
-
-  socket.on('disconnect', () => {
-    console.log(`❌ Cliente desconectado: ${socket.id}`);
-  });
-});
-
-// Periodic token broadcaster (runs every 1000ms)
-// Sends remaining seconds and newly generated tokens to active session rooms
-setInterval(() => {
-  try {
-    const activeSessions = db.prepare('SELECT * FROM sessions WHERE is_active = 1').all();
-    
-    for (const session of activeSessions) {
-      const tokenData = generateSessionToken(session.id, session.secret_key, session.rotation_interval);
-      io.to(`session:${session.id}`).emit('token_refresh', tokenData);
-    }
-  } catch (err) {
-    console.error('Error in token broadcast tick:', err.message);
-  }
-}, 1000);
+// Eventos de WebSocket y emisor periodico de tokens (ver src/sockets.js)
+registrarSockets(io, db);
+iniciarEmisorDeTokens(io, db);
 
 // Root health check
 app.get('/api/health', (req, res) => {
@@ -84,5 +50,8 @@ app.get('/api/health', (req, res) => {
 
 server.listen(PORT, '0.0.0.0', () => {
   console.log(`\n🚀 Servidor de Asistencias iniciado con éxito en http://localhost:${PORT}`);
-  console.log(`📡 WebSocket listo para conexiones en tiempo real.\n`);
+  console.log(`📡 WebSocket listo para conexiones en tiempo real.`);
+  console.log(`\n🔑 PIN de profesor: ${PIN_PROFESOR}`);
+  console.log(`   El panel del profesor lo pide una sola vez por navegador.`);
+  console.log(`   Para cambiarlo, edita TEACHER_PIN en server/.env y reinicia.\n`);
 });

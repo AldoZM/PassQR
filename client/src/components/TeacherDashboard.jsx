@@ -18,9 +18,11 @@ import {
   Trash2, 
   Download, 
   ShieldAlert, 
+  KeyRound, 
   X
 } from 'lucide-react';
-import { api, socket } from '../services/api';
+import { api, socket, ErrorDeAutenticacion } from '../services/api';
+import { obtenerPin, guardarPin } from '../services/auth';
 
 const GROUPS = Array.from({ length: 10 }, (_, i) => `Grupo ${i + 1}`);
 
@@ -42,6 +44,12 @@ export default function TeacherDashboard() {
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [deviceAlerts, setDeviceAlerts] = useState([]);
 
+  // Puerta del PIN: sin el, el servidor responde 401 a todo lo del profesor.
+  const [pinListo, setPinListo] = useState(() => !!obtenerPin());
+  const [pinEscrito, setPinEscrito] = useState('');
+  const [errorPin, setErrorPin] = useState(null);
+  const [verificandoPin, setVerificandoPin] = useState(false);
+
   // Manual Checkin Form
   const [manualMatricula, setManualMatricula] = useState('');
   const [manualName, setManualName] = useState('');
@@ -54,14 +62,46 @@ export default function TeacherDashboard() {
   // History Data
   const [historySessions, setHistorySessions] = useState([]);
 
+  /** Si el servidor rechaza el PIN, volvemos a pedirlo en vez de fallar en silencio. */
+  const manejarError = (err) => {
+    if (err instanceof ErrorDeAutenticacion) {
+      setPinListo(false);
+      setErrorPin(err.sinPinEnServidor ? err.message : 'El PIN no es correcto.');
+      return true;
+    }
+    return false;
+  };
+
+  const confirmarPin = async (e) => {
+    e?.preventDefault();
+    if (!pinEscrito.trim()) return;
+
+    setVerificandoPin(true);
+    setErrorPin(null);
+    guardarPin(pinEscrito);
+
+    try {
+      await api.getSessions();
+      setPinListo(true);
+      setPinEscrito('');
+      loadInitialSessions();
+    } catch (err) {
+      if (!manejarError(err)) setErrorPin(err.message);
+    } finally {
+      setVerificandoPin(false);
+    }
+  };
+
   // Load initial network base URL & check active sessions
   useEffect(() => {
+    if (!pinListo) return;
+
     api.getNetworkInfo().then(info => {
       if (info?.fullBaseUrl) setNetworkBaseUrl(info.fullBaseUrl);
     }).catch(() => {});
 
     loadInitialSessions();
-  }, []);
+  }, [pinListo]);
 
   const loadInitialSessions = () => {
     api.getSessions().then(sessions => {
@@ -75,14 +115,17 @@ export default function TeacherDashboard() {
           setAttendances(d.attendances || []);
         });
       }
-    }).catch(console.error);
+    }).catch(err => {
+      if (!manejarError(err)) console.error(err);
+    });
   };
 
   // Real-time socket events for active session
   useEffect(() => {
     if (!activeSession) return;
 
-    socket.emit('join_session', activeSession.id);
+    // El PIN va en el join: la sala transporta los tokens del QR.
+    socket.emit('join_session', activeSession.id, obtenerPin());
 
     const handleTokenRefresh = (data) => {
       if (data.token.startsWith(activeSession.id)) {
@@ -112,12 +155,19 @@ export default function TeacherDashboard() {
       ].slice(0, 5));
     };
 
+    const handleJoinDenied = () => {
+      setPinListo(false);
+      setErrorPin('El servidor rechazó el PIN. Escríbelo de nuevo.');
+    };
+
+    socket.on('join_denied', handleJoinDenied);
     socket.on('token_refresh', handleTokenRefresh);
     socket.on('new_attendance', handleNewAttendance);
     socket.on('device_blocked', handleDeviceBlocked);
 
     return () => {
       socket.emit('leave_session', activeSession.id);
+      socket.off('join_denied', handleJoinDenied);
       socket.off('token_refresh', handleTokenRefresh);
       socket.off('new_attendance', handleNewAttendance);
       socket.off('device_blocked', handleDeviceBlocked);
@@ -138,7 +188,7 @@ export default function TeacherDashboard() {
       setDeviceAlerts([]);
       loadInitialSessions();
     } catch (err) {
-      alert('Error al iniciar: ' + err.message);
+      if (!manejarError(err)) alert('Error al iniciar: ' + err.message);
     }
   };
 
@@ -152,7 +202,7 @@ export default function TeacherDashboard() {
       setActiveSession(prev => ({ ...prev, is_active: 0 }));
       loadInitialSessions();
     } catch (err) {
-      alert('Error al finalizar: ' + err.message);
+      if (!manejarError(err)) alert('Error al finalizar: ' + err.message);
     }
   };
 
@@ -227,6 +277,56 @@ export default function TeacherDashboard() {
   const qrUrl = (activeSession && currentToken) 
     ? `${networkBaseUrl}/?token=${encodeURIComponent(currentToken)}` 
     : '';
+
+  // Puerta del PIN: el panel no se muestra hasta que el servidor lo acepta.
+  if (!pinListo) {
+    return (
+      <div className="max-w-md mx-auto px-4 py-16">
+        <form
+          onSubmit={confirmarPin}
+          className="bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6 text-center"
+        >
+          <div className="w-16 h-16 rounded-3xl bg-indigo-600/20 border border-indigo-500/30 text-indigo-400 mx-auto flex items-center justify-center">
+            <KeyRound className="w-8 h-8" />
+          </div>
+
+          <div className="space-y-1">
+            <h2 className="text-2xl font-black text-white">PIN de Profesor</h2>
+            <p className="text-xs text-slate-400">
+              Lo imprime el servidor al arrancar. Se pide una sola vez por navegador.
+            </p>
+          </div>
+
+          <input
+            type="password"
+            inputMode="numeric"
+            autoComplete="off"
+            autoFocus
+            value={pinEscrito}
+            onChange={(e) => setPinEscrito(e.target.value)}
+            placeholder="000000"
+            className="w-full bg-slate-950 border-2 border-slate-700 focus:border-indigo-500 rounded-2xl px-4 py-3.5 text-center text-2xl font-black tracking-[0.4em] text-white placeholder-slate-700"
+          />
+
+          {errorPin && (
+            <p className="text-xs text-rose-400 font-bold">{errorPin}</p>
+          )}
+
+          <button
+            type="submit"
+            disabled={verificandoPin || !pinEscrito.trim()}
+            className="w-full bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-500 hover:to-purple-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-black py-4 rounded-2xl text-base transition shadow-xl shadow-indigo-600/30"
+          >
+            {verificandoPin ? 'Verificando...' : 'Entrar al Panel'}
+          </button>
+
+          <p className="text-[10px] text-slate-600">
+            Si lo perdiste, revisa TEACHER_PIN en server/.env
+          </p>
+        </form>
+      </div>
+    );
+  }
 
   return (
     <div className={`max-w-6xl mx-auto px-4 py-8 transition-colors duration-300 ${isLightMode ? 'bg-slate-100 text-slate-900 rounded-3xl p-6 shadow-2xl' : ''}`}>

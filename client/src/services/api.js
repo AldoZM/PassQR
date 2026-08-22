@@ -1,4 +1,5 @@
 import { io } from 'socket.io-client';
+import { obtenerPin, borrarPin } from './auth';
 
 const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || (window.location.port === '5173' ? `http://${window.location.hostname}:3001` : window.location.origin);
 
@@ -7,44 +8,77 @@ export const socket = io(BACKEND_URL, {
   transports: ['websocket', 'polling']
 });
 
+/** El panel distingue este error para volver a pedir el PIN. */
+export class ErrorDeAutenticacion extends Error {
+  constructor(mensaje, { sinPinEnServidor = false } = {}) {
+    super(mensaje);
+    this.name = 'ErrorDeAutenticacion';
+    this.esDeAutenticacion = true;
+    this.sinPinEnServidor = sinPinEnServidor;
+  }
+}
+
+async function leerError(res, mensajePorDefecto) {
+  try {
+    const cuerpo = await res.json();
+    return cuerpo.error || mensajePorDefecto;
+  } catch {
+    return mensajePorDefecto;
+  }
+}
+
+/** Peticion a una ruta protegida: agrega el PIN y traduce el 401 y el 503. */
+async function pedirComoProfesor(ruta, opciones = {}, mensajePorDefecto = 'Error en la petición') {
+  const res = await fetch(`${BACKEND_URL}${ruta}`, {
+    ...opciones,
+    headers: {
+      ...(opciones.body ? { 'Content-Type': 'application/json' } : {}),
+      ...(obtenerPin() ? { 'x-teacher-pin': obtenerPin() } : {}),
+      ...opciones.headers
+    }
+  });
+
+  if (res.status === 401) {
+    borrarPin();
+    throw new ErrorDeAutenticacion('PIN de profesor incorrecto o no ingresado.');
+  }
+
+  if (res.status === 503) {
+    throw new ErrorDeAutenticacion(await leerError(res, 'El servidor no tiene PIN configurado.'), {
+      sinPinEnServidor: true
+    });
+  }
+
+  if (!res.ok) {
+    throw new Error(await leerError(res, mensajePorDefecto));
+  }
+
+  return res.json();
+}
+
 export const api = {
   // Sessions
-  getSessions: async () => {
-    const res = await fetch(`${BACKEND_URL}/api/sessions`);
-    if (!res.ok) throw new Error('Error al obtener sesiones');
-    return res.json();
-  },
+  getSessions: () => pedirComoProfesor('/api/sessions', {}, 'Error al obtener sesiones'),
 
-  createSession: async (data) => {
-    const res = await fetch(`${BACKEND_URL}/api/sessions`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data)
-    });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || 'Error al crear sesión');
-    }
-    return res.json();
-  },
+  createSession: (data) => pedirComoProfesor(
+    '/api/sessions',
+    { method: 'POST', body: JSON.stringify(data) },
+    'Error al crear sesión'
+  ),
 
-  getSessionDetails: async (sessionId) => {
-    const res = await fetch(`${BACKEND_URL}/api/sessions/${sessionId}`);
-    if (!res.ok) throw new Error('Error al obtener detalles de la sesión');
-    return res.json();
-  },
+  getSessionDetails: (sessionId) => pedirComoProfesor(
+    `/api/sessions/${sessionId}`,
+    {},
+    'Error al obtener detalles de la sesión'
+  ),
 
-  toggleSessionStatus: async (sessionId, isActive) => {
-    const res = await fetch(`${BACKEND_URL}/api/sessions/${sessionId}/status`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ is_active: isActive })
-    });
-    if (!res.ok) throw new Error('Error al cambiar estado de la sesión');
-    return res.json();
-  },
+  toggleSessionStatus: (sessionId, isActive) => pedirComoProfesor(
+    `/api/sessions/${sessionId}/status`,
+    { method: 'PATCH', body: JSON.stringify({ is_active: isActive }) },
+    'Error al cambiar estado de la sesión'
+  ),
 
-  // Student Scan
+  // Student Scan (publica: el alumno no tiene PIN)
   scanAttendance: async ({ token, matricula, name, deviceFingerprint }) => {
     const res = await fetch(`${BACKEND_URL}/api/attendances/scan`, {
       method: 'POST',
@@ -64,60 +98,46 @@ export const api = {
   },
 
   // Manual Attendance
-  manualAttendance: async (data) => {
-    const res = await fetch(`${BACKEND_URL}/api/attendances/manual`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(data)
-    });
-    if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.error || 'Error al registrar asistencia manual');
-    }
-    return res.json();
-  },
+  manualAttendance: (data) => pedirComoProfesor(
+    '/api/attendances/manual',
+    { method: 'POST', body: JSON.stringify(data) },
+    'Error al registrar asistencia manual'
+  ),
 
-  deleteAttendance: async (attendanceId) => {
-    const res = await fetch(`${BACKEND_URL}/api/attendances/${attendanceId}`, {
-      method: 'DELETE'
-    });
-    if (!res.ok) throw new Error('Error al eliminar registro');
-    return res.json();
-  },
+  deleteAttendance: (attendanceId) => pedirComoProfesor(
+    `/api/attendances/${attendanceId}`,
+    { method: 'DELETE' },
+    'Error al eliminar registro'
+  ),
 
   // Students
-  getStudents: async (groupId) => {
-    const url = groupId ? `${BACKEND_URL}/api/students?group_id=${groupId}` : `${BACKEND_URL}/api/students`;
-    const res = await fetch(url);
-    if (!res.ok) throw new Error('Error al obtener alumnos');
-    return res.json();
-  },
+  getStudents: (groupId) => pedirComoProfesor(
+    groupId ? `/api/students?group_id=${groupId}` : '/api/students',
+    {},
+    'Error al obtener alumnos'
+  ),
 
-  bulkImportStudents: async (groupId, students) => {
-    const res = await fetch(`${BACKEND_URL}/api/students/bulk`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ group_id: groupId, students })
-    });
-    if (!res.ok) throw new Error('Error al importar lista de alumnos');
-    return res.json();
-  },
+  bulkImportStudents: (groupId, students) => pedirComoProfesor(
+    '/api/students/bulk',
+    { method: 'POST', body: JSON.stringify({ group_id: groupId, students }) },
+    'Error al importar lista de alumnos'
+  ),
 
-  getOverviewStats: async () => {
-    const res = await fetch(`${BACKEND_URL}/api/stats/overview`);
-    if (!res.ok) throw new Error('Error al obtener estadísticas');
-    return res.json();
-  },
+  getOverviewStats: () => pedirComoProfesor('/api/stats/overview', {}, 'Error al obtener estadísticas'),
 
+  /**
+   * El Excel se abre con window.open, que no puede mandar encabezados,
+   * asi que el PIN viaja en la URL. Por eso el servidor lo acepta por query.
+   */
   getExportUrl: (sessionId) => {
-    return `${BACKEND_URL}/api/sessions/${sessionId}/export-excel`;
+    const pin = obtenerPin();
+    const query = pin ? `?pin=${encodeURIComponent(pin)}` : '';
+    return `${BACKEND_URL}/api/sessions/${sessionId}/export-excel${query}`;
   },
 
   getNetworkInfo: async () => {
     try {
-      const res = await fetch(`${BACKEND_URL}/api/network-info`);
-      if (!res.ok) throw new Error('Error al obtener network info');
-      return res.json();
+      return await pedirComoProfesor('/api/network-info', {}, 'Error al obtener network info');
     } catch {
       return { fullBaseUrl: window.location.origin };
     }
