@@ -5,6 +5,7 @@ import XLSX from 'xlsx';
 import db from '../db.js';
 import { validateSessionToken, generateSessionToken } from '../tokenManager.js';
 import { pinEsValido } from '../pinProfesor.js';
+import { construirReporte } from '../reportes.js';
 
 function getAllValidIps() {
   const interfaces = os.networkInterfaces();
@@ -560,6 +561,63 @@ export function createApiRouter(io) {
       port: 5173,
       fullBaseUrl: localIp === 'localhost' ? 'http://localhost:5173' : `http://${localIp}:5173`
     });
+  });
+
+  // ==========================================
+  // REPORTE ACUMULADO DEL GRUPO
+  // ==========================================
+  router.get('/reports/attendance', exigirProfesor, (req, res) => {
+    try {
+      const { group_id, desde, hasta } = req.query;
+      if (!group_id) {
+        return res.status(400).json({ error: 'Falta indicar el grupo (group_id).' });
+      }
+
+      res.json(construirReporte(db, { grupo: group_id, desde, hasta }));
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  router.get('/reports/attendance/export-excel', exigirProfesor, (req, res) => {
+    try {
+      const { group_id, desde, hasta } = req.query;
+      if (!group_id) {
+        return res.status(400).json({ error: 'Falta indicar el grupo (group_id).' });
+      }
+
+      const reporte = construirReporte(db, { grupo: group_id, desde, hasta });
+
+      const filas = reporte.alumnos.map((alumno, idx) => ({
+        'No.': idx + 1,
+        'Matrícula': alumno.matricula,
+        'Nombre del Alumno': alumno.nombre,
+        'Clases Tomadas': reporte.totalSesiones,
+        'Asistencias': alumno.asistencias,
+        'Retardos': alumno.retardos,
+        'Faltas': alumno.faltas,
+        '% Asistencia': alumno.porcentaje === null ? 'Sin clases' : `${alumno.porcentaje}%`
+      }));
+
+      const worksheet = XLSX.utils.json_to_sheet(filas);
+      worksheet['!cols'] = [
+        { wch: 6 }, { wch: 15 }, { wch: 32 }, { wch: 14 },
+        { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 14 }
+      ];
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Acumulado');
+
+      const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+      const periodo = [reporte.desde, reporte.hasta].filter(Boolean).join('_a_') || 'sin_clases';
+      const filename = `Acumulado_${String(group_id).replace(/[^a-zA-Z0-9]/g, '_')}_${periodo}.xlsx`;
+
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.send(buffer);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
   });
 
   return router;

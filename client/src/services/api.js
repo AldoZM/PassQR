@@ -18,6 +18,13 @@ export class ErrorDeAutenticacion extends Error {
   }
 }
 
+function construirQueryReporte(groupId, { desde, hasta } = {}) {
+  const query = new URLSearchParams({ group_id: groupId });
+  if (desde) query.set('desde', desde);
+  if (hasta) query.set('hasta', hasta);
+  return query.toString();
+}
+
 async function leerError(res, mensajePorDefecto) {
   try {
     const cuerpo = await res.json();
@@ -124,6 +131,19 @@ export const api = {
   ),
 
   getOverviewStats: () => pedirComoProfesor('/api/stats/overview', {}, 'Error al obtener estadísticas'),
+
+  // Reporte acumulado del grupo
+  getAttendanceReport: (groupId, { desde, hasta } = {}) => pedirComoProfesor(
+    `/api/reports/attendance?${construirQueryReporte(groupId, { desde, hasta })}`,
+    {},
+    'Error al obtener el reporte acumulado'
+  ),
+
+  getReportExportUrl: (groupId, { desde, hasta } = {}) => {
+    const pin = obtenerPin();
+    const query = construirQueryReporte(groupId, { desde, hasta });
+    return `${BACKEND_URL}/api/reports/attendance/export-excel?${query}${pin ? `&pin=${encodeURIComponent(pin)}` : ''}`;
+  },
 
   /**
    * El Excel se abre con window.open, que no puede mandar encabezados,

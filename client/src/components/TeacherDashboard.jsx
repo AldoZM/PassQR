@@ -19,6 +19,7 @@ import {
   Download, 
   ShieldAlert, 
   KeyRound, 
+  BarChart3, 
   X
 } from 'lucide-react';
 import { api, socket, ErrorDeAutenticacion } from '../services/api';
@@ -61,6 +62,14 @@ export default function TeacherDashboard() {
 
   // History Data
   const [historySessions, setHistorySessions] = useState([]);
+
+  // Reporte acumulado del semestre
+  const [isReportOpen, setIsReportOpen] = useState(false);
+  const [reportGroup, setReportGroup] = useState('Grupo 1');
+  const [reportDesde, setReportDesde] = useState('');
+  const [reportHasta, setReportHasta] = useState('');
+  const [reporte, setReporte] = useState(null);
+  const [cargandoReporte, setCargandoReporte] = useState(false);
 
   /** Si el servidor rechaza el PIN, volvemos a pedirlo en vez de fallar en silencio. */
   const manejarError = (err) => {
@@ -118,6 +127,24 @@ export default function TeacherDashboard() {
     }).catch(err => {
       if (!manejarError(err)) console.error(err);
     });
+  };
+
+  const cargarReporte = async (grupo = reportGroup) => {
+    setCargandoReporte(true);
+    try {
+      const datos = await api.getAttendanceReport(grupo, { desde: reportDesde, hasta: reportHasta });
+      setReporte(datos);
+    } catch (err) {
+      if (!manejarError(err)) alert('Error al generar el reporte: ' + err.message);
+    } finally {
+      setCargandoReporte(false);
+    }
+  };
+
+  const abrirReporte = () => {
+    setIsReportOpen(true);
+    setReportGroup(selectedGroup);
+    cargarReporte(selectedGroup);
   };
 
   // Real-time socket events for active session
@@ -405,6 +432,14 @@ export default function TeacherDashboard() {
             >
               <History className="w-4 h-4 text-emerald-400" />
               Historial de Clases
+            </button>
+
+            <button
+              onClick={abrirReporte}
+              className="col-span-2 p-4 bg-slate-900/80 hover:bg-slate-800 border border-slate-800 hover:border-slate-700 rounded-2xl text-xs font-bold text-slate-300 flex items-center justify-center gap-2 transition"
+            >
+              <BarChart3 className="w-4 h-4 text-amber-400" />
+              Reporte del Semestre por Alumno
             </button>
           </div>
         </div>
@@ -817,6 +852,145 @@ export default function TeacherDashboard() {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================== */}
+      {/* MODAL: Reporte Acumulado del Semestre                      */}
+      {/* ========================================================== */}
+      {isReportOpen && (
+        <div className="fixed inset-0 bg-black/70 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-3xl max-h-[85vh] flex flex-col shadow-2xl">
+            <div className="flex items-center justify-between p-6 border-b border-slate-800">
+              <div className="flex items-center gap-2">
+                <BarChart3 className="w-5 h-5 text-amber-400" />
+                <h3 className="text-base font-bold text-white">Acumulado del Semestre</h3>
+              </div>
+              <button
+                onClick={() => setIsReportOpen(false)}
+                className="text-slate-500 hover:text-white transition"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-6 space-y-4 border-b border-slate-800">
+              <div className="grid grid-cols-3 gap-3">
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                    Grupo
+                  </label>
+                  <select
+                    value={reportGroup}
+                    onChange={(e) => setReportGroup(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl px-3 py-2 text-xs font-bold text-white"
+                  >
+                    {GROUPS.map((grp) => (
+                      <option key={grp} value={grp}>{grp}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                    Desde (opcional)
+                  </label>
+                  <input
+                    type="date"
+                    value={reportDesde}
+                    onChange={(e) => setReportDesde(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl px-3 py-2 text-xs text-slate-100"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-1.5">
+                    Hasta (opcional)
+                  </label>
+                  <input
+                    type="date"
+                    value={reportHasta}
+                    onChange={(e) => setReportHasta(e.target.value)}
+                    className="w-full bg-slate-950 border border-slate-700 focus:border-indigo-500 rounded-xl px-3 py-2 text-xs text-slate-100"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-3">
+                <button
+                  onClick={() => cargarReporte()}
+                  disabled={cargandoReporte}
+                  className="px-4 py-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-40 text-white font-bold rounded-xl text-xs transition"
+                >
+                  {cargandoReporte ? 'Calculando...' : 'Generar'}
+                </button>
+
+                <button
+                  onClick={() => window.open(api.getReportExportUrl(reportGroup, { desde: reportDesde, hasta: reportHasta }), '_blank')}
+                  disabled={!reporte || reporte.totalSesiones === 0}
+                  className="px-4 py-2 bg-emerald-600 hover:bg-emerald-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-bold rounded-xl text-xs transition flex items-center gap-2"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Descargar Excel
+                </button>
+
+                {reporte && (
+                  <span className="text-[11px] text-slate-400 ml-auto">
+                    {reporte.totalSesiones} clase{reporte.totalSesiones === 1 ? '' : 's'} tomada{reporte.totalSesiones === 1 ? '' : 's'}
+                    {reporte.desde ? ` · ${reporte.desde} a ${reporte.hasta}` : ''}
+                  </span>
+                )}
+              </div>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-6">
+              {!reporte ? (
+                <p className="text-center text-slate-500 text-xs py-12">Generando el reporte...</p>
+              ) : reporte.totalSesiones === 0 ? (
+                <p className="text-center text-slate-500 text-xs py-12">
+                  Este grupo todavía no tiene clases registradas en ese periodo.
+                </p>
+              ) : (
+                <table className="w-full text-xs">
+                  <thead>
+                    <tr className="text-slate-400 uppercase tracking-wider text-[10px] border-b border-slate-800">
+                      <th className="text-left pb-2 font-bold">Alumno</th>
+                      <th className="text-center pb-2 font-bold">Asist.</th>
+                      <th className="text-center pb-2 font-bold">Retardos</th>
+                      <th className="text-center pb-2 font-bold">Faltas</th>
+                      <th className="text-right pb-2 font-bold">%</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {reporte.alumnos.map((alumno) => (
+                      <tr key={alumno.matricula} className="border-b border-slate-800/60">
+                        <td className="py-2.5">
+                          <div className="font-bold text-slate-200">{alumno.nombre}</div>
+                          <div className="text-[10px] text-slate-500">{alumno.matricula}</div>
+                        </td>
+                        <td className="text-center text-emerald-400 font-bold">{alumno.asistencias}</td>
+                        <td className="text-center text-amber-400 font-bold">{alumno.retardos}</td>
+                        <td className="text-center text-rose-400 font-bold">{alumno.faltas}</td>
+                        <td className="text-right">
+                          <span
+                            className={`font-black ${
+                              alumno.porcentaje >= 80
+                                ? 'text-emerald-400'
+                                : alumno.porcentaje >= 60
+                                ? 'text-amber-400'
+                                : 'text-rose-400'
+                            }`}
+                          >
+                            {alumno.porcentaje}%
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
           </div>
         </div>
       )}
