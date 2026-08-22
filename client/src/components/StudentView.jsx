@@ -39,8 +39,7 @@ export default function StudentView({ initialToken }) {
   // Auto-fetch student name if registered
   useEffect(() => {
     if (matricula && !name) {
-      api.getStudents().then(students => {
-        const found = students.find(s => s.matricula === matricula.trim());
+      api.getStudentByMatricula(matricula).then(found => {
         if (found) {
           setName(found.name);
           localStorage.setItem('asistencia_name', found.name);

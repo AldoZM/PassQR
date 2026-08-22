@@ -104,6 +104,17 @@ export const api = {
     return data;
   },
 
+  /**
+   * Consulta publica de un solo alumno, para que la vista del alumno
+   * autocomplete su nombre. No usa /api/students, que exige PIN y le
+   * entregaria el padron completo del grupo.
+   */
+  getStudentByMatricula: async (matricula) => {
+    const res = await fetch(`${BACKEND_URL}/api/students/${encodeURIComponent(String(matricula).trim())}`);
+    if (!res.ok) return null;
+    return res.json();
+  },
+
   // Manual Attendance
   manualAttendance: (data) => pedirComoProfesor(
     '/api/attendances/manual',

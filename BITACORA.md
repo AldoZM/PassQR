@@ -2,7 +2,7 @@
 title: Bitácora de Desarrollo - Sistema de Asistencias QR Dinámico
 date: 2026-08-20
 author: Aldo Zetina & Antigravity
-status: MVP Funcional
+status: MVP Funcional, endurecido y con pruebas
 tags:
   - proyecto/asistencia-qr
   - arquitectura/fullstack
@@ -230,3 +230,4 @@ erDiagram
 * **ADR-13:** **Reporte acumulado del semestre:** `GET /api/reports/attendance` cruza todas las sesiones de un grupo y da asistencias, retardos, faltas y porcentaje por alumno, ordenado de peor a mejor, con exportacion a `.xlsx`. El retardo cuenta para el porcentaje pero se reporta aparte.
 * **ADR-14:** **Camara y contexto seguro:** el escaner integrado (`html5-qrcode`) usa `getUserMedia`, que Chrome y Safari solo permiten en HTTPS o `localhost`. Por `http://192.168.x.x:5173` no funciona en movil. El flujo de camara nativa del ADR-03 no se ve afectado.
 * **ADR-15:** **Pruebas:** 65 pruebas con `node:test`, sin dependencias nuevas salvo `socket.io-client` como devDependency. `db.js` respeta `ATTENDANCE_DB_PATH` para que corran contra una base temporal.
+* **ADR-16:** **Regresion del ADR-11 (corregida):** la vista del alumno llamaba `GET /api/students` para autocompletar su nombre, y esa ruta quedo detras del PIN, asi que devolvia `401` y fallaba en silencio. Se cambio a `GET /api/students/:matricula`, que es publica. De paso el celular del alumno ya no descarga el padron completo del grupo.
