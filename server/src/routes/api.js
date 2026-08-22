@@ -1,0 +1,507 @@
+import express from 'express';
+import crypto from 'crypto';
+import os from 'os';
+import XLSX from 'xlsx';
+import db from '../db.js';
+import { validateSessionToken, generateSessionToken } from '../tokenManager.js';
+
+function getAllValidIps() {
+  const interfaces = os.networkInterfaces();
+  const validIps = [];
+
+  for (const [name, ifaces] of Object.entries(interfaces)) {
+    const lowerName = name.toLowerCase();
+    // Skip virtual/vpn adapters
+    if (lowerName.includes('tailscale') || lowerName.includes('virtual') || lowerName.includes('loopback') || lowerName.includes('bluetooth') || lowerName.includes('wsl')) {
+      continue;
+    }
+
+    for (const iface of ifaces) {
+      if (iface.family === 'IPv4' && !iface.internal) {
+        // Skip autoconfig 169.254.x.x
+        if (iface.address.startsWith('169.254.')) continue;
+        // Skip Tailscale CGNAT 100.x.x.x
+        if (iface.address.startsWith('100.')) continue;
+
+        validIps.push({
+          name,
+          ip: iface.address,
+          isLan: iface.address.startsWith('192.168.') || iface.address.startsWith('10.') || iface.address.startsWith('172.')
+        });
+      }
+    }
+  }
+
+  // Prioritize 192.168.x.x or 10.x.x.x LAN IPs
+  validIps.sort((a, b) => (b.isLan ? 1 : 0) - (a.isLan ? 1 : 0));
+  return validIps;
+}
+
+function getLocalIp() {
+  const ips = getAllValidIps();
+  if (ips.length > 0) return ips[0].ip;
+  return '192.168.100.4';
+}
+
+export function createApiRouter(io) {
+  const router = express.Router();
+
+  // ==========================================
+  // SESSIONS
+  // ==========================================
+
+  // List all sessions
+  router.get('/sessions', (req, res) => {
+    try {
+      const sessions = db.prepare(`
+        SELECT s.*, 
+          (SELECT COUNT(*) FROM attendances a WHERE a.session_id = s.id) as attendance_count,
+          (SELECT COUNT(*) FROM students st WHERE st.group_id = s.group_id) as total_students
+        FROM sessions s
+        ORDER BY s.created_at DESC
+      `).all();
+      res.json(sessions);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Create a new session
+  router.post('/sessions', (req, res) => {
+    try {
+      const { subject, group_id, rotation_interval = 8, late_threshold_minutes = 15 } = req.body;
+      if (!subject || !group_id) {
+        return res.status(400).json({ error: 'Materia y grupo son obligatorios.' });
+      }
+
+      const id = 'SES-' + crypto.randomBytes(4).toString('hex').toUpperCase();
+      const secret_key = crypto.randomBytes(16).toString('hex');
+      const date = new Date().toISOString().split('T')[0];
+
+      const stmt = db.prepare(`
+        INSERT INTO sessions (id, subject, group_id, date, secret_key, is_active, rotation_interval, late_threshold_minutes)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+      `);
+      stmt.run(id, subject, group_id, date, secret_key, Number(rotation_interval), Number(late_threshold_minutes));
+
+      const newSession = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id);
+      res.status(201).json(newSession);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Get session details with real-time attendances and absent list
+  router.get('/sessions/:id', (req, res) => {
+    try {
+      const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(req.params.id);
+      if (!session) {
+        return res.status(404).json({ error: 'Sesión no encontrada.' });
+      }
+
+      const attendances = db.prepare(`
+        SELECT a.*, st.name as registered_name
+        FROM attendances a
+        LEFT JOIN students st ON a.matricula = st.matricula
+        WHERE a.session_id = ?
+        ORDER BY a.timestamp DESC
+      `).all(session.id);
+
+      const allGroupStudents = db.prepare(`
+        SELECT * FROM students WHERE group_id = ? ORDER BY name ASC
+      `).all(session.group_id);
+
+      const attendedMatriculas = new Set(attendances.map(a => a.matricula));
+      const absents = allGroupStudents.filter(st => !attendedMatriculas.has(st.matricula));
+
+      res.json({
+        session,
+        attendances,
+        absents,
+        totalGroup: allGroupStudents.length,
+        totalAttended: attendances.length
+      });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Toggle active status (close or reopen session)
+  router.patch('/sessions/:id/status', (req, res) => {
+    try {
+      const { is_active } = req.body;
+      const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(req.params.id);
+      if (!session) return res.status(404).json({ error: 'Sesión no encontrada.' });
+
+      db.prepare('UPDATE sessions SET is_active = ? WHERE id = ?').run(is_active ? 1 : 0, session.id);
+      
+      io.to(`session:${session.id}`).emit('session_status_changed', {
+        sessionId: session.id,
+        is_active: !!is_active
+      });
+
+      res.json({ success: true, is_active: !!is_active });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // ==========================================
+  // ATTENDANCES (SCAN & MANUAL)
+  // ==========================================
+
+  // Student Scan Verification
+  router.post('/attendances/scan', (req, res) => {
+    try {
+      const { token, matricula, name, device_fingerprint } = req.body;
+
+      if (!token || !matricula) {
+        return res.status(400).json({ error: 'Token y matrícula son requeridos.' });
+      }
+
+      const cleanMatricula = matricula.trim();
+      const parts = token.split('.');
+      if (parts.length !== 3) {
+        return res.status(400).json({ error: 'Formato de código QR inválido.' });
+      }
+
+      const sessionId = parts[0];
+      const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId);
+
+      if (!session) {
+        return res.status(404).json({ error: 'La sesión no existe.' });
+      }
+
+      if (!session.is_active) {
+        return res.status(400).json({ error: 'La toma de asistencia para esta clase ya fue cerrada por el profesor.' });
+      }
+
+      // Validate cryptographic rotating token
+      const isValid = validateSessionToken(token, session.id, session.secret_key, session.rotation_interval);
+      if (!isValid) {
+        return res.status(400).json({
+          error: 'El código QR ha expirado o no es válido. Por favor escanea el QR actual proyectado en pantalla.'
+        });
+      }
+
+      // Check if already registered in this session
+      const existing = db.prepare('SELECT * FROM attendances WHERE session_id = ? AND matricula = ?').get(session.id, cleanMatricula);
+      if (existing) {
+        return res.status(409).json({
+          message: 'Ya habías registrado tu asistencia para esta sesión.',
+          alreadyRegistered: true,
+          attendance: existing
+        });
+      }
+
+      // Lookup student name in roster or use provided name
+      let student = db.prepare('SELECT * FROM students WHERE matricula = ?').get(cleanMatricula);
+      let studentName = name?.trim() || (student ? student.name : `Alumno ${cleanMatricula}`);
+
+      // If student is not in DB, auto-register them
+      if (!student) {
+        try {
+          db.prepare('INSERT INTO students (matricula, name, group_id) VALUES (?, ?, ?)').run(cleanMatricula, studentName, session.group_id);
+        } catch (e) {
+          // ignore unique constraint if raced
+        }
+      } else if (name && student.name !== name.trim()) {
+        // update name if updated
+        studentName = student.name;
+      }
+
+      // Determine punctual vs late
+      const sessionCreatedAt = new Date(session.created_at).getTime();
+      const now = Date.now();
+      const elapsedMinutes = (now - sessionCreatedAt) / (1000 * 60);
+      const status = elapsedMinutes > (session.late_threshold_minutes || 15) ? 'late' : 'present';
+
+      const insertStmt = db.prepare(`
+        INSERT INTO attendances (session_id, matricula, name, status, device_fingerprint)
+        VALUES (?, ?, ?, ?, ?)
+      `);
+      const info = insertStmt.run(session.id, cleanMatricula, studentName, status, device_fingerprint || null);
+
+      const newAttendance = db.prepare('SELECT * FROM attendances WHERE id = ?').get(info.lastInsertRowid);
+
+      // Emit real-time notification to teacher dashboard
+      io.to(`session:${session.id}`).emit('new_attendance', {
+        attendance: newAttendance,
+        studentName,
+        matricula: cleanMatricula,
+        status,
+        timestamp: newAttendance.timestamp
+      });
+
+      res.status(201).json({
+        success: true,
+        message: '¡Asistencia registrada correctamente!',
+        attendance: newAttendance,
+        studentName
+      });
+    } catch (err) {
+      if (err.message.includes('UNIQUE constraint failed')) {
+        return res.status(409).json({ error: 'Esta matrícula ya registró asistencia en esta clase.' });
+      }
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Teacher Manual Check-in / Toggle
+  router.post('/attendances/manual', (req, res) => {
+    try {
+      const { session_id, matricula, name, status = 'present' } = req.body;
+      if (!session_id || !matricula) {
+        return res.status(400).json({ error: 'ID de sesión y matrícula requeridos.' });
+      }
+
+      const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(session_id);
+      if (!session) return res.status(404).json({ error: 'Sesión no encontrada.' });
+
+      let student = db.prepare('SELECT * FROM students WHERE matricula = ?').get(matricula);
+      const studentName = student ? student.name : (name || `Alumno ${matricula}`);
+
+      // Check if already present
+      const existing = db.prepare('SELECT * FROM attendances WHERE session_id = ? AND matricula = ?').get(session_id, matricula);
+
+      let record;
+      if (existing) {
+        db.prepare('UPDATE attendances SET status = ? WHERE id = ?').run(status, existing.id);
+        record = db.prepare('SELECT * FROM attendances WHERE id = ?').get(existing.id);
+      } else {
+        const info = db.prepare(`
+          INSERT INTO attendances (session_id, matricula, name, status)
+          VALUES (?, ?, ?, ?)
+        `).run(session_id, matricula, studentName, status);
+        record = db.prepare('SELECT * FROM attendances WHERE id = ?').get(info.lastInsertRowid);
+      }
+
+      io.to(`session:${session_id}`).emit('attendance_updated', {
+        attendance: record,
+        session_id
+      });
+
+      res.json({ success: true, attendance: record });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Delete attendance
+  router.delete('/attendances/:id', (req, res) => {
+    try {
+      const attendance = db.prepare('SELECT * FROM attendances WHERE id = ?').get(req.params.id);
+      if (!attendance) return res.status(404).json({ error: 'Registro no encontrado.' });
+
+      db.prepare('DELETE FROM attendances WHERE id = ?').run(attendance.id);
+
+      io.to(`session:${attendance.session_id}`).emit('attendance_deleted', {
+        id: attendance.id,
+        session_id: attendance.session_id,
+        matricula: attendance.matricula
+      });
+
+      res.json({ success: true });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // ==========================================
+  // EXPORT TO EXCEL (.xlsx)
+  // ==========================================
+  router.get('/sessions/:id/export-excel', (req, res) => {
+    try {
+      const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(req.params.id);
+      if (!session) return res.status(404).json({ error: 'Sesión no encontrada.' });
+
+      const allStudents = db.prepare('SELECT * FROM students WHERE group_id = ? ORDER BY name ASC').all(session.group_id);
+      const attendances = db.prepare('SELECT * FROM attendances WHERE session_id = ?').all(session.id);
+
+      const attendanceMap = new Map();
+      attendances.forEach(a => attendanceMap.set(a.matricula, a));
+
+      // Build data rows
+      const rows = allStudents.map((st, idx) => {
+        const att = attendanceMap.get(st.matricula);
+        let estado = 'FALTA';
+        let hora = '-';
+
+        if (att) {
+          if (att.status === 'present') estado = 'PRESENTE';
+          else if (att.status === 'late') estado = 'RETARDO';
+          else if (att.status === 'manual') estado = 'PRESENTE (MANUAL)';
+          else estado = att.status.toUpperCase();
+          
+          hora = new Date(att.timestamp).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+
+        return {
+          'No.': idx + 1,
+          'Matrícula': st.matricula,
+          'Nombre del Alumno': st.name,
+          'Grupo': st.group_id,
+          'Estado': estado,
+          'Hora de Registro': hora,
+          'Fecha': session.date
+        };
+      });
+
+      // Also append any registered student not initially in roster
+      attendances.forEach(att => {
+        const found = allStudents.some(s => s.matricula === att.matricula);
+        if (!found) {
+          rows.push({
+            'No.': rows.length + 1,
+            'Matrícula': att.matricula,
+            'Nombre del Alumno': att.name,
+            'Grupo': session.group_id,
+            'Estado': att.status.toUpperCase(),
+            'Hora de Registro': new Date(att.timestamp).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            'Fecha': session.date
+          });
+        }
+      });
+
+      const worksheet = XLSX.utils.json_to_sheet(rows);
+      
+      // Auto-fit column widths
+      const colWidths = [
+        { wch: 6 },
+        { wch: 15 },
+        { wch: 32 },
+        { wch: 12 },
+        { wch: 18 },
+        { wch: 20 },
+        { wch: 14 }
+      ];
+      worksheet['!cols'] = colWidths;
+
+      const workbook = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(workbook, worksheet, 'Asistencia');
+
+      const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+      const filename = `Asistencia_${session.subject.replace(/[^a-zA-Z0-9]/g, '_')}_${session.date}.xlsx`;
+
+      res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+      res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+      res.send(buffer);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // ==========================================
+  // STUDENTS MANAGEMENT
+  // ==========================================
+  router.get('/students', (req, res) => {
+    try {
+      const { group_id } = req.query;
+      let students;
+      if (group_id) {
+        students = db.prepare('SELECT * FROM students WHERE group_id = ? ORDER BY name ASC').all(group_id);
+      } else {
+        students = db.prepare('SELECT * FROM students ORDER BY group_id, name ASC').all();
+      }
+      res.json(students);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  router.post('/students', (req, res) => {
+    try {
+      const { matricula, name, group_id = 'Grupo 1', email } = req.body;
+      if (!matricula || !name) return res.status(400).json({ error: 'Matrícula y nombre requeridos.' });
+
+      db.prepare('INSERT INTO students (matricula, name, group_id, email) VALUES (?, ?, ?, ?)').run(matricula.trim(), name.trim(), group_id, email || null);
+      const student = db.prepare('SELECT * FROM students WHERE matricula = ?').get(matricula.trim());
+      res.status(201).json(student);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Bulk import students for a group
+  router.post('/students/bulk', (req, res) => {
+    try {
+      const { group_id, students } = req.body;
+      if (!group_id || !Array.isArray(students)) {
+        return res.status(400).json({ error: 'Grupo y lista de alumnos requeridos.' });
+      }
+
+      const insertOrUpdate = db.prepare(`
+        INSERT INTO students (matricula, name, group_id)
+        VALUES (?, ?, ?)
+        ON CONFLICT(matricula) DO UPDATE SET name = excluded.name, group_id = excluded.group_id
+      `);
+
+      const insertMany = db.transaction((list) => {
+        let count = 0;
+        for (const st of list) {
+          if (st.matricula && st.name) {
+            insertOrUpdate.run(String(st.matricula).trim(), String(st.name).trim(), group_id);
+            count++;
+          }
+        }
+        return count;
+      });
+
+      const totalImported = insertMany(students);
+      res.json({ success: true, count: totalImported });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Overview stats across all sessions
+  router.get('/stats/overview', (req, res) => {
+    try {
+      const totalSessions = db.prepare('SELECT COUNT(*) as c FROM sessions').get().c;
+      const totalStudents = db.prepare('SELECT COUNT(*) as c FROM students').get().c;
+      const totalAttendances = db.prepare('SELECT COUNT(*) as c FROM attendances').get().c;
+      
+      const recentSessions = db.prepare(`
+        SELECT s.*, 
+          (SELECT COUNT(*) FROM attendances a WHERE a.session_id = s.id) as attendance_count
+        FROM sessions s 
+        ORDER BY s.created_at DESC 
+        LIMIT 10
+      `).all();
+
+      res.json({
+        totalSessions,
+        totalStudents,
+        totalAttendances,
+        recentSessions
+      });
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Lookup student by matricula
+  router.get('/students/:matricula', (req, res) => {
+    try {
+      const student = db.prepare('SELECT * FROM students WHERE matricula = ?').get(req.params.matricula.trim());
+      if (!student) return res.status(404).json({ error: 'Alumno no encontrado en el padrón.' });
+      res.json(student);
+    } catch (err) {
+      res.status(500).json({ error: err.message });
+    }
+  });
+
+  // Get network IP info for QR code URL generation
+  router.get('/network-info', (req, res) => {
+    const localIp = getLocalIp();
+    const allIps = getAllValidIps();
+    res.json({
+      localIp,
+      allIps,
+      port: 5173,
+      fullBaseUrl: localIp === 'localhost' ? 'http://localhost:5173' : `http://${localIp}:5173`
+    });
+  });
+
+  return router;
+}

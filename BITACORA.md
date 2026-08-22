@@ -1,0 +1,225 @@
+---
+title: Bitácora de Desarrollo - Sistema de Asistencias QR Dinámico
+date: 2026-08-20
+author: Aldo Zetina & Antigravity
+status: MVP Funcional
+tags:
+  - proyecto/asistencia-qr
+  - arquitectura/fullstack
+  - metodologia/totp
+  - bitacora/obsidian
+  - obsidian/nodes
+---
+
+# 🧠 Mapa de Nodos del Proyecto (Graph View)
+
+```mermaid
+graph TD
+    classDef main fill:#4f46e5,stroke:#818cf8,stroke-width:2px,color:#fff;
+    classDef problem fill:#e11d48,stroke:#fda4af,stroke-width:1px,color:#fff;
+    classDef solution fill:#059669,stroke:#6ee7b7,stroke-width:1px,color:#fff;
+    classDef tech fill:#0284c7,stroke:#7dd3fc,stroke-width:1px,color:#fff;
+    classDef flow fill:#d97706,stroke:#fde68a,stroke-width:1px,color:#fff;
+
+    N0["[[00_Nodo_Central_Proyecto]]"]:::main
+    
+    %% Nodos de Problema
+    N1["[[01_Problematica_Google_Forms]]"]:::problem
+    
+    %% Nodos de Solución y Core
+    N2["[[02_Propuesta_Valor_1_Clic]]"]:::solution
+    N3["[[03_Mecanismo_Anti_Fraude_TOTP]]"]:::solution
+    
+    %% Nodos de Arquitectura Técnica
+    N4["[[04_Arquitectura_Backend]]"]:::tech
+    N5["[[05_Arquitectura_Frontend]]"]:::tech
+    N6["[[06_Base_Datos_SQLite]]"]:::tech
+    
+    %% Nodos de Flujo de Usuario
+    N7["[[07_Flujo_Profesor_Proyector]]"]:::flow
+    N8["[[08_Flujo_Alumno_Camara]]"]:::flow
+    N9["[[09_Generador_Excel_Nativo]]"]:::solution
+    N10["[[10_Despliegue_Nube_Futuro]]"]:::main
+
+    N0 --> N1
+    N0 --> N2
+    N1 -->|Justifica| N2
+    N2 --> N3
+    N0 --> N4
+    N0 --> N5
+    N4 --> N6
+    N2 --> N7
+    N2 --> N8
+    N7 --> N9
+    N0 --> N10
+```
+
+---
+
+## 📌 Índice de Nodos Relacionados
+
+- [[01_Problematica_Google_Forms]] - Diagnóstico inicial del problema en el aula.
+- [[02_Propuesta_Valor_1_Clic]] - Filosofía de mínima fricción para el profesor.
+- [[03_Mecanismo_Anti_Fraude_TOTP]] - Explicación matemática del token rotativo.
+- [[04_Arquitectura_Backend]] - Servidor Node.js, Express y WebSockets.
+- [[05_Arquitectura_Frontend]] - Interfaz React 19, Tailwind CSS 4 y modo proyector.
+- [[06_Base_Datos_SQLite]] - Estructura de tablas para alumnos, clases y asistencias.
+- [[07_Flujo_Profesor_Proyector]] - Ciclo de 3 pasos: Elegir Grupo ➔ Proyectar ➔ Descargar Excel.
+- [[08_Flujo_Alumno_Camara]] - Apertura de cámara nativa o web, detección de matrícula y confeti.
+- [[09_Generador_Excel_Nativo]] - Especificación del reporte `.xlsx` formateado.
+- [[10_Despliegue_Nube_Futuro]] - Opciones de hosting gratuito permanente (Vercel / Render).
+
+---
+
+## 🔴 [[01_Problematica_Google_Forms]]
+> [!CAUTION]
+> **El problema con el pase de lista tradicional:**
+> 1. **Pase de lista fantasma:** El enlace de Google Forms se comparte en grupos de WhatsApp a personas que no fueron al salón.
+> 2. **Falta de sincronización temporal:** No hay forma de validar si el formulario se llenó al minuto 5 o al minuto 50 desde casa.
+> 3. **Carga administrativa manual:** El profesor pierde tiempo organizando hojas de cálculo desordenadas y cruzando matrículas a mano.
+
+---
+
+## 🟢 [[02_Propuesta_Valor_1_Clic]]
+> [!SUCCESS]
+> **Filosofía de Diseño: "Cero Fricción para el Profesor"**
+> * No requiere configuraciones de red complejas ni conocimientos técnicos.
+> * El profesor solo realiza 2 acciones en toda su clase:
+>   1. `[ Iniciar Pase de Lista ]`
+>   2. `[ Terminar y Descargar Excel ]`
+
+---
+
+## 🛡️ [[03_Mecanismo_Anti_Fraude_TOTP]]
+> [!IMPORTANT]
+> **Algoritmo de Rotación de Tokens Criptográficos (TTL: 8s)**
+> 
+> ```mermaid
+> sequenceDiagram
+>     autonumber
+>     Profesor (Pantalla)->>Backend: Solicita token para ventana de tiempo T
+>     Backend-->>Profesor (Pantalla): Genera HMAC(SecretKey, SessionID + Ventana)
+>     Profesor (Pantalla)->>Profesor (Pantalla): Muestra QR estático que cambia cada 8s
+>     Alumno (Celular)->>Backend: Envía token escaneado + Matrícula
+>     Backend->>Backend: Valida Ventana(T) o Ventana(T-1) [Tolerancia de red]
+>     Backend-->>Alumno (Celular): ✅ Asistencia Aprobada
+> ```
+> * **Imposibilita compartir capturas:** Si alguien toma una foto y la envía por chat, el código ya expiró antes de que la otra persona lo abra.
+> * **Huella de dispositivo:** El navegador guarda la matrícula para evitar que 1 alumno registre a 5 compañeros seguidos desde el mismo móvil.
+
+---
+
+## ⚙️ [[04_Arquitectura_Backend]]
+* **Tecnología:** Node.js + Express (ES Modules).
+* **Comunicación en Vivo:** `socket.io` emite eventos `new_attendance` en milisegundos.
+* **Archivos Clave:**
+  * `server/src/index.js` ➔ Servidor HTTP y loop de emisión de tokens.
+  * `server/src/tokenManager.js` ➔ Generación de firmas HMAC SHA-256.
+  * `server/src/routes/api.js` ➔ Rutas REST y exportador de Excel.
+
+---
+
+## 🎨 [[05_Arquitectura_Frontend]]
+* **Tecnología:** React 19 + Vite 6 + Tailwind CSS 4 + Lucide Icons.
+* **Librerías de Visión & Interacción:**
+  * `qrcode.react` ➔ Renderizado del QR nítido y estático para proyector.
+  * `html5-qrcode` ➔ Lector de cámara móvil integrado en el navegador.
+  * `canvas-confetti` ➔ Micro-interacción de éxito al confirmar asistencia.
+* **Archivos Clave:**
+  * `client/src/components/TeacherDashboard.jsx` ➔ Panel del profesor simplificado.
+  * `client/src/components/StudentView.jsx` ➔ Vista móvil del alumno con persistencia de matrícula.
+  * `client/src/components/QRScannerModal.jsx` ➔ Modal de cámara responsiva.
+
+---
+
+## 🗄️ [[06_Base_Datos_SQLite]]
+Ubicación del archivo local: `server/data/attendance.db`
+
+```mermaid
+erDiagram
+    STUDENTS ||--o{ ATTENDANCES : registra
+    SESSIONS ||--o{ ATTENDANCES : contiene
+
+    STUDENTS {
+        int id PK
+        string matricula UK "Ej. 315565432"
+        string name "Nombre del alumno"
+        string group_id "Grupo 1 al 10"
+        datetime created_at
+    }
+
+    SESSIONS {
+        string id PK "Ej. SES-FEE64B14"
+        string subject "Materia"
+        string group_id "Grupo 1 al 10"
+        string date "Fecha"
+        string secret_key "Llave HMAC"
+        int is_active "1 activa, 0 cerrada"
+        int rotation_interval "8 segundos"
+    }
+
+    ATTENDANCES {
+        int id PK
+        string session_id FK
+        string matricula FK
+        string name
+        datetime timestamp
+        string status "present, late, manual"
+    }
+```
+
+---
+
+## 👨‍🏫 [[07_Flujo_Profesor_Proyector]]
+1. **Paso 1: Selección de Grupo:**
+   * Elige en el menú desplegable: `Grupo 1` a `Grupo 10`.
+   * Clic en **`▶️ Iniciar Pase de Lista`**.
+2. **Paso 2: Modo Proyector:**
+   * El proyector muestra el QR nítido con el enlace de la clase.
+   * Ve subir en vivo el contador: **`18 Alumnos Registrados`**.
+   * Dispone del botón **`+ Pase Manual`** para casos excepcionales (sin batería).
+3. **Paso 3: Cierre y Descarga:**
+   * Clic en **`📥 Terminar y Descargar Excel`**.
+
+---
+
+## 📱 [[08_Flujo_Alumno_Camara]]
+1. **Cámara Nativa (Cero Apps):**
+   * Abre la cámara normal de su iPhone o Android.
+   * Apunta al proyector y toca el enlace sugerido en pantalla.
+2. **Confirmación:**
+   * Si ya tiene su matrícula guardada en el navegador: **Pase en 1 segundo con confeti**.
+   * Si es su primer día: Ingresa su matrícula una sola vez (se guarda en `localStorage`).
+
+---
+
+## 📊 [[09_Generador_Excel_Nativo]]
+* Generado mediante SheetJS (`xlsx`) con formato listo para el profesor:
+  * Columna 1: `No.`
+  * Columna 2: `Matrícula` (ej. 315565432)
+  * Columna 3: `Nombre del Alumno`
+  * Columna 4: `Grupo` (ej. Grupo 1)
+  * Columna 5: `Estado` (`PRESENTE`, `RETARDO`, `FALTA`)
+  * Columna 6: `Hora de Registro` (ej. 08:04:12 p. m.)
+  * Columna 7: `Fecha`
+
+---
+
+## 🚀 [[10_Despliegue_Nube_Futuro]]
+> [!TIP]
+> **Para uso final en el salón sin abrir terminales en la laptop del profesor:**
+> * **Frontend:** Vercel / Netlify (gratis).
+> * **Backend & DB:** Render / Railway o Supabase PostgreSQL (gratis).
+> * **Resultado:** El profesor solo abre un marcador de Google Chrome (`https://asistencia.mi-universidad.edu`) y lo proyecta directamente.
+
+---
+
+## 📝 Registro de Decisiones de Diseño (ADR)
+* **ADR-01:** Se eliminó la animación de pulso/brillo del QR para garantizar que las cámaras de los alumnos enfoquen al instante sin retraso óptico.
+* **ADR-02:** Se transformó el campo de grupos en un selector fijo del `Grupo 1` al `Grupo 10` para evitar errores tipográficos del docente.
+* **ADR-03:** Se codificó la URL web directa dentro del QR para permitir que cualquier cámara nativa de smartphone abra el portal sin necesidad de abrir la web primero.
+* **ADR-04:** Se automatizó la descarga del archivo `.xlsx` al momento de hacer clic en finalizar clase.
+* **ADR-05:** **Carga Masiva de Alumnos:** El profesor puede pegar el padrón de alumnos de la escuela (Matrícula, Nombre) para pre-poblar los grupos 1 al 10 en la base de datos local.
+* **ADR-06:** **Historial Permanente de Clases:** Módulo de consulta de clases anteriores para volver a descargar reportes de Excel de fechas pasadas.
+* **ADR-07:** **Feedback Auditivo y Visual:** Implementación de campanada agradable con Web Audio API (587Hz -> 880Hz) + confeti animado al registrarse.
+* **ADR-08:** **Modo Proyector Alto Brillo:** Botón de alternancia a fondo blanco de alto contraste para aulas con mucha luz solar.

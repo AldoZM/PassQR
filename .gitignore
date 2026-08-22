@@ -1,0 +1,34 @@
+# Dependencias
+node_modules/
+
+# Compilados
+client/dist/
+dist/
+dist-ssr/
+
+# Base de datos local (contiene datos reales de alumnos)
+server/data/*.db
+server/data/*.db-shm
+server/data/*.db-wal
+
+# Variables de entorno
+.env
+.env.*
+!.env.example
+
+# Logs
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Editores y sistema operativo
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+*.suo
+*.sw?
+*.local

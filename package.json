@@ -1,0 +1,18 @@
+{
+  "name": "sistema-de-asistencias",
+  "version": "1.0.0",
+  "description": "Sistema de asistencia con QR dinámico para proyector y escaneo móvil",
+  "private": true,
+  "scripts": {
+    "dev:server": "npm --prefix server run dev",
+    "dev:client": "npm --prefix client run dev",
+    "dev": "concurrently -n \"SERVER,CLIENT\" -c \"blue,green\" \"npm run dev:server\" \"npm run dev:client\"",
+    "tunnel": "npx localtunnel --port 5173",
+    "build": "npm --prefix client run build",
+    "start": "npm --prefix server start"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2",
+    "localtunnel": "^2.0.2"
+  }
+}
