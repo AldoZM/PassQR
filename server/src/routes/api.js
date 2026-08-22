@@ -194,6 +194,30 @@ export function createApiRouter(io) {
         });
       }
 
+      // Un dispositivo solo puede registrar una matricula por sesion, para que
+      // nadie pase lista por sus companeros desde el mismo telefono.
+      if (device_fingerprint) {
+        const usoPrevio = db.prepare(`
+          SELECT matricula, name FROM attendances
+          WHERE session_id = ? AND device_fingerprint = ? AND matricula != ?
+        `).get(session.id, device_fingerprint, cleanMatricula);
+
+        if (usoPrevio) {
+          io.to(`session:${session.id}`).emit('device_blocked', {
+            sessionId: session.id,
+            matriculaBloqueada: cleanMatricula,
+            matriculaOriginal: usoPrevio.matricula,
+            nombreOriginal: usoPrevio.name,
+            timestamp: new Date().toISOString()
+          });
+
+          return res.status(403).json({
+            error: `Este dispositivo ya registro la asistencia de la matricula ${usoPrevio.matricula} en esta clase. Cada alumno debe escanear desde su propio telefono.`,
+            deviceBlocked: true
+          });
+        }
+      }
+
       // Lookup student name in roster or use provided name
       let student = db.prepare('SELECT * FROM students WHERE matricula = ?').get(cleanMatricula);
       let studentName = name?.trim() || (student ? student.name : `Alumno ${cleanMatricula}`);

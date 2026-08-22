@@ -6,12 +6,17 @@ import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const dataDir = path.join(__dirname, '..', 'data');
+// ATTENDANCE_DB_PATH permite apuntar a otra base (pruebas, o un disco
+// persistente en la nube) sin tocar la base local del profesor.
+const dbPath = process.env.ATTENDANCE_DB_PATH
+  ? path.resolve(process.env.ATTENDANCE_DB_PATH)
+  : path.join(__dirname, '..', 'data', 'attendance.db');
+
+const dataDir = path.dirname(dbPath);
 if (!fs.existsSync(dataDir)) {
   fs.mkdirSync(dataDir, { recursive: true });
 }
 
-const dbPath = path.join(dataDir, 'attendance.db');
 const db = new Database(dbPath);
 
 // Enable WAL mode for better concurrency performance
