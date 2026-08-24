@@ -2,6 +2,7 @@ import Database from 'better-sqlite3';
 import path from 'path';
 import fs from 'fs';
 import { fileURLToPath } from 'url';
+import { registro } from './registro.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,7 +80,7 @@ if (count === 0) {
     for (const student of students) insert.run(student);
   });
   insertMany(seedStudents);
-  console.log('📦 Base de datos inicializada con alumnos de ejemplo.');
+  registro.info('📦 Base de datos inicializada con alumnos de ejemplo.');
 }
 
 export default db;

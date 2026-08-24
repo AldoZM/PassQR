@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import { api, socket, ErrorDeAutenticacion } from '../services/api';
 import { obtenerPin, guardarPin } from '../services/auth';
+import { horaDeRegistro } from '../services/horas';
 
 const GROUPS = Array.from({ length: 10 }, (_, i) => `Grupo ${i + 1}`);
 
@@ -237,7 +238,7 @@ export default function TeacherDashboard() {
           matriculaBloqueada: payload.matriculaBloqueada,
           matriculaOriginal: payload.matriculaOriginal,
           nombreOriginal: payload.nombreOriginal,
-          hora: new Date(payload.timestamp).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })
+          hora: horaDeRegistro(payload.timestamp)
         },
         ...prev.filter(a => a.matriculaBloqueada !== payload.matriculaBloqueada)
       ].slice(0, 5));
@@ -815,7 +816,7 @@ export default function TeacherDashboard() {
                         </div>
 
                         <span className="text-[10px] text-slate-400 font-mono shrink-0">
-                          {new Date(item.timestamp).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit' })}
+                          {horaDeRegistro(item.timestamp)}
                         </span>
                       </div>
                     ))

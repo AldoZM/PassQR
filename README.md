@@ -12,7 +12,8 @@ Sistema moderno, rápido y seguro para pase de lista en clases universitarias y 
 - **Métricas y Lista en Vivo:** Alumnos registrados aparecen en pantalla en tiempo real mediante WebSockets (`Socket.IO`).
 - **Control de Faltas:** Pestaña con la lista de alumnos que aún no han hecho check-in.
 - **Pase de Asistencia Manual:** Modal de respaldo si a un alumno se le apagó el celular.
-- **Exportación a Excel en 1 Clic (`.xlsx`):** Descarga una hoja de cálculo limpia con matrículas, nombres, hora exacta de registro y estatus (Puntual / Retardo / Falta).
+- **Exportación a Excel en 1 Clic (`.xlsx`):** Hoja con formato: título de la clase, encabezados en negrita sobre fondo de color, columnas a la medida, filtro y encabezado congelado, el estado en color (verde presente, ámbar retardo, rojo falta) y el conteo al pie.
+- **Registro CSV en vivo:** Cada asistencia se escribe al instante en `registros/AAAA-MM-DD_Grupo-N_Materia.csv`. Si nunca descargas el Excel, si se cierra la ventana o si se apaga la laptop, el registro ya está en disco.
 - **Reporte del Semestre por Alumno:** Acumulado de todas las clases de un grupo con asistencias, retardos, faltas y porcentaje, ordenado de peor a mejor y exportable a `.xlsx`. El retardo cuenta para el porcentaje pero se reporta aparte.
 - **Modo Pantalla Completa:** Optimizado con alto contraste para proyector de aula.
 
@@ -28,31 +29,40 @@ Sistema moderno, rápido y seguro para pase de lista en clases universitarias y 
 
 - **Frontend:** React 19 + Vite + Tailwind CSS 4 + Lucide Icons + `qrcode.react` + `html5-qrcode` + `canvas-confetti`.
 - **Backend:** Node.js + Express + `Socket.io` + `better-sqlite3` (SQLite embebido).
-- **Exportación:** `xlsx` (SheetJS) para reportes de asistencia en Excel.
+- **Exportación:** `exceljs` para los reportes con formato, y un CSV plano escrito en vivo.
 
 ---
 
 ## 🚀 Cómo Iniciar el Proyecto
 
-### Opción 1: Con un solo comando (Terminal)
-Desde la carpeta raíz `D:\Codigo Abierto\Sistema de asistencias`:
+### Un solo botón (lo normal para dar clase)
+Doble clic en **`iniciar.bat`**. Eso solo:
+
+1. Instala lo que falte, la primera vez.
+2. Compila el cliente, pero solo si cambió algo desde el último build.
+3. Levanta **un único proceso en un único puerto** (`3001`): la API y la aplicación se sirven juntas.
+4. Abre el navegador en el panel del profesor y muestra en pantalla la dirección que alcanzan los alumnos.
+
+Un solo puerto que abrir en el firewall, y el QR apunta a esa misma dirección.
+
+### Para desarrollar
 ```bash
 npm run dev
 ```
-
-### Opción 2: Doble clic en Windows
-Haz doble clic en el archivo `iniciar.bat`.
+Levanta el servidor en `3001` y Vite en `5173` con recarga en caliente.
 
 ---
 
-## 🔑 PIN de Profesor
+## 🔑 Credencial de Profesor
 
-Las rutas del profesor (crear clase, pase manual, borrar registros, historial, padrón, reportes y descarga de Excel) exigen un PIN. Sin él, cualquier alumno conectado a la Wi-Fi del salón podría borrar asistencias o cosechar los códigos del QR.
+Las rutas del profesor (crear clase, pase manual, borrar registros, historial, padrón, reportes y descarga de Excel) exigen credencial. Sin ella, cualquier alumno conectado a la Wi-Fi del salón podría borrar asistencias o cosechar los códigos del QR.
 
-- En el **primer arranque** el servidor genera un PIN de 6 dígitos, lo guarda en `server/.env` y lo imprime en la consola.
-- El panel del profesor lo pide **una sola vez por navegador**.
-- Para cambiarlo, edita `TEACHER_PIN` en `server/.env` y reinicia.
-- `server/.env` está en `.gitignore`: el PIN nunca se sube al repositorio.
+- En el **primer arranque** el panel te pide crearla, y eliges de qué tipo: **PIN de 6 dígitos** (rápido de teclear frente al grupo) o **contraseña** de al menos 8 caracteres.
+- Se guarda **hasheada con scrypt y sal** en `server/data/credencial.json`. El valor en claro no queda en ningún lado.
+- El alta solo se acepta **desde la laptop del profesor** (`localhost`). Si no, en el salón ganaría quien abriera la URL primero.
+- El panel la pide **una sola vez por navegador**.
+- ¿La olvidaste? `npm run reset-credencial` la borra y creas otra. No toca clases, padrón ni asistencias.
+- `TEACHER_PIN` en `server/.env` sigue funcionando como sobrescritura, para desplegar donde no haya disco donde guardar el archivo. Si está definido, manda sobre todo lo anterior.
 
 ---
 

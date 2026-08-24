@@ -1,5 +1,6 @@
 import { generateSessionToken } from './tokenManager.js';
 import { pinEsValido } from './pinProfesor.js';
+import { registro } from './registro.js';
 
 /**
  * Conecta los eventos de WebSocket.
@@ -10,11 +11,11 @@ import { pinEsValido } from './pinProfesor.js';
  */
 export function registrarSockets(io, db) {
   io.on('connection', (socket) => {
-    console.log(`🔌 Cliente conectado: ${socket.id}`);
+    registro.info(`🔌 Cliente conectado: ${socket.id}`);
 
     socket.on('join_session', (sessionId, pin) => {
       if (!pinEsValido(pin)) {
-        console.warn(`🚫 Socket ${socket.id} intento unirse a ${sessionId} sin PIN valido`);
+        registro.aviso(`🚫 Socket ${socket.id} intento unirse a ${sessionId} sin PIN valido`);
         socket.emit('join_denied', {
           sessionId,
           error: 'Se requiere el PIN de profesor para seguir esta clase.'
@@ -23,7 +24,7 @@ export function registrarSockets(io, db) {
       }
 
       socket.join(`session:${sessionId}`);
-      console.log(`📡 Socket ${socket.id} se unió a la sesión ${sessionId}`);
+      registro.info(`📡 Socket ${socket.id} se unió a la sesión ${sessionId}`);
 
       // Manda de inmediato el token vigente, sin esperar al siguiente tick.
       const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(sessionId);
@@ -37,7 +38,7 @@ export function registrarSockets(io, db) {
     });
 
     socket.on('disconnect', () => {
-      console.log(`❌ Cliente desconectado: ${socket.id}`);
+      registro.info(`❌ Cliente desconectado: ${socket.id}`);
     });
   });
 }
@@ -53,7 +54,7 @@ export function iniciarEmisorDeTokens(io, db, intervaloMs = 1000) {
         io.to(`session:${session.id}`).emit('token_refresh', tokenData);
       }
     } catch (err) {
-      console.error('Error in token broadcast tick:', err.message);
+      registro.error('Error in token broadcast tick:', err.message);
     }
   }, intervaloMs);
 }

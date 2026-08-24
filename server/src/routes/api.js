@@ -1,5 +1,4 @@
 import express from 'express';
-import XLSX from 'xlsx';
 import crypto from 'crypto';
 import os from 'os';
 import db from '../db.js';
@@ -8,6 +7,8 @@ import { pinEsValido } from '../pinProfesor.js';
 import { construirReporte } from '../reportes.js';
 import { registroCsv } from '../registroCsv.js';
 import { credencial } from '../credencial.js';
+import { excelDeSesion, excelDeReporte } from '../excel.js';
+import { horaDeRegistro } from '../horas.js';
 
 function getAllValidIps() {
   const interfaces = os.networkInterfaces();
@@ -456,7 +457,7 @@ export function createApiRouter(io) {
   // ==========================================
   // EXPORT TO EXCEL (.xlsx)
   // ==========================================
-  router.get('/sessions/:id/export-excel', exigirProfesor, (req, res) => {
+  router.get('/sessions/:id/export-excel', exigirProfesor, async (req, res) => {
     try {
       const session = db.prepare('SELECT * FROM sessions WHERE id = ?').get(req.params.id);
       if (!session) return res.status(404).json({ error: 'Sesión no encontrada.' });
@@ -479,7 +480,7 @@ export function createApiRouter(io) {
           else if (att.status === 'manual') estado = 'PRESENTE (MANUAL)';
           else estado = att.status.toUpperCase();
           
-          hora = new Date(att.timestamp).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+          hora = horaDeRegistro(att.timestamp);
         }
 
         return {
@@ -503,30 +504,24 @@ export function createApiRouter(io) {
             'Nombre del Alumno': att.name,
             'Grupo': session.group_id,
             'Estado': att.status.toUpperCase(),
-            'Hora de Registro': new Date(att.timestamp).toLocaleTimeString('es-MX', { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+            'Hora de Registro': horaDeRegistro(att.timestamp),
             'Fecha': session.date
           });
         }
       });
 
-      const worksheet = XLSX.utils.json_to_sheet(rows);
-
-      // Auto-fit column widths
-      const colWidths = [
-        { wch: 6 },
-        { wch: 15 },
-        { wch: 32 },
-        { wch: 12 },
-        { wch: 18 },
-        { wch: 20 },
-        { wch: 14 }
-      ];
-      worksheet['!cols'] = colWidths;
-
-      const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, worksheet, 'Asistencia');
-
-      const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+      const buffer = await excelDeSesion({
+        sesion: session,
+        filas: rows.map((r) => ({
+          numero: r['No.'],
+          matricula: r['Matrícula'],
+          nombre: r['Nombre del Alumno'],
+          grupo: r['Grupo'],
+          estado: r['Estado'],
+          hora: r['Hora de Registro'],
+          fecha: r['Fecha']
+        }))
+      });
       const filename = `Asistencia_${session.subject.replace(/[^a-zA-Z0-9]/g, '_')}_${session.date}.xlsx`;
 
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
@@ -670,7 +665,7 @@ export function createApiRouter(io) {
     }
   });
 
-  router.get('/reports/attendance/export-excel', exigirProfesor, (req, res) => {
+  router.get('/reports/attendance/export-excel', exigirProfesor, async (req, res) => {
     try {
       const { group_id, desde, hasta } = req.query;
       if (!group_id) {
@@ -679,27 +674,7 @@ export function createApiRouter(io) {
 
       const reporte = construirReporte(db, { grupo: group_id, desde, hasta });
 
-      const filas = reporte.alumnos.map((alumno, idx) => ({
-        'No.': idx + 1,
-        'Matrícula': alumno.matricula,
-        'Nombre del Alumno': alumno.nombre,
-        'Clases Tomadas': reporte.totalSesiones,
-        'Asistencias': alumno.asistencias,
-        'Retardos': alumno.retardos,
-        'Faltas': alumno.faltas,
-        '% Asistencia': alumno.porcentaje === null ? 'Sin clases' : `${alumno.porcentaje}%`
-      }));
-
-      const worksheet = XLSX.utils.json_to_sheet(filas);
-      worksheet['!cols'] = [
-        { wch: 6 }, { wch: 15 }, { wch: 32 }, { wch: 14 },
-        { wch: 12 }, { wch: 10 }, { wch: 10 }, { wch: 14 }
-      ];
-
-      const workbook = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(workbook, worksheet, 'Acumulado');
-
-      const buffer = XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' });
+      const buffer = await excelDeReporte({ reporte });
       const periodo = [reporte.desde, reporte.hasta].filter(Boolean).join('_a_') || 'sin_clases';
       const filename = `Acumulado_${String(group_id).replace(/[^a-zA-Z0-9]/g, '_')}_${periodo}.xlsx`;
 
