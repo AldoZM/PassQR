@@ -1,7 +1,7 @@
 import express from 'express';
+import XLSX from 'xlsx';
 import crypto from 'crypto';
 import os from 'os';
-import XLSX from 'xlsx';
 import db from '../db.js';
 import { validateSessionToken, generateSessionToken } from '../tokenManager.js';
 import { pinEsValido } from '../pinProfesor.js';
@@ -424,7 +424,7 @@ export function createApiRouter(io) {
       });
 
       const worksheet = XLSX.utils.json_to_sheet(rows);
-      
+
       // Auto-fit column widths
       const colWidths = [
         { wch: 6 },
@@ -445,7 +445,7 @@ export function createApiRouter(io) {
 
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.send(buffer);
+      res.send(buffer)
     } catch (err) {
       res.status(500).json({ error: err.message });
     }
@@ -555,11 +555,16 @@ export function createApiRouter(io) {
   router.get('/network-info', exigirProfesor, (req, res) => {
     const localIp = getLocalIp();
     const allIps = getAllValidIps();
+    // El puerto sale del socket de esta misma peticion: el servidor sirve el
+    // cliente compilado, asi que la direccion por la que entro el profesor es
+    // la misma que debe llevar el QR. Nada de puertos escritos en duro.
+    const port = req.socket.localPort;
+    const host = localIp === 'localhost' ? 'localhost' : localIp;
     res.json({
       localIp,
       allIps,
-      port: 5173,
-      fullBaseUrl: localIp === 'localhost' ? 'http://localhost:5173' : `http://${localIp}:5173`
+      port,
+      fullBaseUrl: `http://${host}:${port}`
     });
   });
 
@@ -614,7 +619,7 @@ export function createApiRouter(io) {
 
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.setHeader('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
-      res.send(buffer);
+      res.send(buffer)
     } catch (err) {
       res.status(500).json({ error: err.message });
     }

@@ -1,8 +1,10 @@
 @echo off
-title Sistema de Asistencias - Servidor y Cliente
+title PassQR - Sistema de Asistencias
 cd /d "%~dp0"
 echo ===================================================
-echo   Iniciando Servidor y Frontend de Asistencias...
+echo   PassQR - Iniciando sistema de asistencias
 echo ===================================================
-npm run dev
-pause
+node scripts\arrancar.js
+echo.
+echo El sistema se detuvo. Presiona una tecla para cerrar.
+pause >nul

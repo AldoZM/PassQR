@@ -47,9 +47,6 @@ export default function TeacherDashboard() {
 
   // Puerta del PIN: sin el, el servidor responde 401 a todo lo del profesor.
   const [pinListo, setPinListo] = useState(() => !!obtenerPin());
-  const [pinEscrito, setPinEscrito] = useState('');
-  const [errorPin, setErrorPin] = useState(null);
-  const [verificandoPin, setVerificandoPin] = useState(false);
 
   // Manual Checkin Form
   const [manualMatricula, setManualMatricula] = useState('');
@@ -106,7 +103,15 @@ export default function TeacherDashboard() {
     if (!pinListo) return;
 
     api.getNetworkInfo().then(info => {
-      if (info?.fullBaseUrl) setNetworkBaseUrl(info.fullBaseUrl);
+      // El servidor sabe la IP de la LAN; el puerto correcto es el de esta
+      // misma pestana, porque es ahi donde vive el cliente: 3001 cuando lo
+      // sirve Express, 5173 cuando corre Vite en desarrollo.
+      if (info?.localIp && info.localIp !== 'localhost') {
+        const puerto = window.location.port ? `:${window.location.port}` : '';
+        setNetworkBaseUrl(`http://${info.localIp}${puerto}`);
+      } else if (info?.fullBaseUrl) {
+        setNetworkBaseUrl(info.fullBaseUrl);
+      }
     }).catch(() => {});
 
     loadInitialSessions();
