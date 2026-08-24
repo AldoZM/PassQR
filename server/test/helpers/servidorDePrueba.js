@@ -14,9 +14,19 @@ import express from 'express';
 export async function crearServidorDePrueba() {
   const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'passqr-test-'));
   process.env.ATTENDANCE_DB_PATH = path.join(carpeta, 'prueba.db');
+  // Igual que con la base: el CSV de las pruebas jamas debe caer en la carpeta
+  // registros/ del profesor, que lleva asistencias reales.
+  process.env.PASSQR_CSV_DIR = path.join(carpeta, 'registros');
 
   const { createApiRouter } = await import('../../src/routes/api.js');
   const { default: db } = await import('../../src/db.js');
+  const { registroCsv } = await import('../../src/registroCsv.js');
+
+  // Red de seguridad del CSV: si apunta fuera de la carpeta temporal, abortamos.
+  const rutaCsvDePrueba = registroCsv.rutaDe({ date: '2000-01-01', group_id: 'x', subject: 'y' });
+  if (!path.resolve(rutaCsvDePrueba).startsWith(path.resolve(carpeta))) {
+    throw new Error(`Las pruebas escribirian el CSV fuera de la carpeta temporal: ${rutaCsvDePrueba}`);
+  }
 
   // Red de seguridad: si por lo que sea la base abierta no es la temporal,
   // abortamos antes de que una prueba toque los datos reales del profesor.
@@ -45,6 +55,7 @@ export async function crearServidorDePrueba() {
     db,
     emitidos,
     baseUrl,
+    carpetaCsv: process.env.PASSQR_CSV_DIR,
     pedir: (ruta, opciones = {}) => fetch(`${baseUrl}${ruta}`, {
       ...opciones,
       headers: {

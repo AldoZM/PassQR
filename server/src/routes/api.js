@@ -6,6 +6,7 @@ import db from '../db.js';
 import { validateSessionToken, generateSessionToken } from '../tokenManager.js';
 import { pinEsValido } from '../pinProfesor.js';
 import { construirReporte } from '../reportes.js';
+import { registroCsv } from '../registroCsv.js';
 
 function getAllValidIps() {
   const interfaces = os.networkInterfaces();
@@ -49,6 +50,13 @@ function getLocalIp() {
  * Quita la llave HMAC antes de responder. Es lo unico que impide falsificar
  * el QR: si sale de la API, cualquiera puede generar tokens validos.
  */
+/** Hora local en HH:MM:SS, que es como la lee el profesor. */
+function horaLocal(fecha = new Date()) {
+  return [fecha.getHours(), fecha.getMinutes(), fecha.getSeconds()]
+    .map((n) => String(n).padStart(2, '0'))
+    .join(':');
+}
+
 function sinLlave(sesion) {
   if (!sesion) return sesion;
   const { secret_key, ...publica } = sesion;
@@ -284,6 +292,14 @@ export function createApiRouter(io) {
 
       const newAttendance = db.prepare('SELECT * FROM attendances WHERE id = ?').get(info.lastInsertRowid);
 
+      // Espejo en disco, por si el profesor nunca descarga el Excel.
+      registroCsv.anexar(session, {
+        matricula: cleanMatricula,
+        nombre: studentName,
+        estado: status,
+        hora: horaLocal()
+      });
+
       // Emit real-time notification to teacher dashboard
       io.to(`session:${session.id}`).emit('new_attendance', {
         attendance: newAttendance,
@@ -336,6 +352,13 @@ export function createApiRouter(io) {
         record = db.prepare('SELECT * FROM attendances WHERE id = ?').get(info.lastInsertRowid);
       }
 
+      registroCsv.anexar(session, {
+        matricula,
+        nombre: studentName,
+        estado: record.status,
+        hora: horaLocal()
+      });
+
       io.to(`session:${session_id}`).emit('attendance_updated', {
         attendance: record,
         session_id
@@ -354,6 +377,18 @@ export function createApiRouter(io) {
       if (!attendance) return res.status(404).json({ error: 'Registro no encontrado.' });
 
       db.prepare('DELETE FROM attendances WHERE id = ?').run(attendance.id);
+
+      // El CSV solo anexa: la baja se registra como una linea mas, para que el
+      // archivo cuente la historia completa de lo que paso en la clase.
+      const sesionDeLaBaja = db.prepare('SELECT * FROM sessions WHERE id = ?').get(attendance.session_id);
+      if (sesionDeLaBaja) {
+        registroCsv.anexar(sesionDeLaBaja, {
+          matricula: attendance.matricula,
+          nombre: attendance.name,
+          estado: 'baja',
+          hora: horaLocal()
+        });
+      }
 
       io.to(`session:${attendance.session_id}`).emit('attendance_deleted', {
         id: attendance.id,

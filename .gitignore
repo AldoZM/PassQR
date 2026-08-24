@@ -6,6 +6,9 @@ client/dist/
 dist/
 dist-ssr/
 
+# Registro CSV en vivo (nombres y matriculas reales de alumnos)
+registros/
+
 # Base de datos local (contiene datos reales de alumnos)
 server/data/*.db
 server/data/*.db-shm
