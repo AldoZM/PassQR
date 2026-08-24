@@ -11,7 +11,8 @@
     "build": "npm --prefix client run build",
     "start": "npm --prefix server start",
     "test": "npm --prefix server test",
-    "iniciar": "node scripts/arrancar.js"
+    "iniciar": "node scripts/arrancar.js",
+    "reset-credencial": "node scripts/reset-credencial.js"
   },
   "devDependencies": {
     "concurrently": "^9.1.2",

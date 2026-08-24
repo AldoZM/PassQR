@@ -48,6 +48,18 @@ export default function TeacherDashboard() {
   // Puerta del PIN: sin el, el servidor responde 401 a todo lo del profesor.
   const [pinListo, setPinListo] = useState(() => !!obtenerPin());
 
+  // Estado de la credencial en el servidor: null mientras se consulta.
+  // Si no hay ninguna, este navegador es el que la da de alta.
+  const [estadoAuth, setEstadoAuth] = useState(null);
+  const [tipoElegido, setTipoElegido] = useState('pin');
+  const [valorAlta, setValorAlta] = useState('');
+  const [confirmacionAlta, setConfirmacionAlta] = useState('');
+  const [errorAlta, setErrorAlta] = useState(null);
+  const [creandoCredencial, setCreandoCredencial] = useState(false);
+  const [pinEscrito, setPinEscrito] = useState('');
+  const [errorPin, setErrorPin] = useState(null);
+  const [verificandoPin, setVerificandoPin] = useState(false);
+
   // Manual Checkin Form
   const [manualMatricula, setManualMatricula] = useState('');
   const [manualName, setManualName] = useState('');
@@ -76,6 +88,50 @@ export default function TeacherDashboard() {
       return true;
     }
     return false;
+  };
+
+  // Se consulta una sola vez, antes que nada: decide que pantalla toca.
+  useEffect(() => {
+    api.getEstadoAuth()
+      .then(setEstadoAuth)
+      .catch(() => setEstadoAuth({ configurada: true, tipo: null }));
+  }, []);
+
+  const REGLAS = {
+    pin: { minimo: 6, ayuda: '6 digitos exactos', valida: (v) => /^\d{6}$/.test(v) },
+    contrasena: { minimo: 8, ayuda: 'al menos 8 caracteres', valida: (v) => v.length >= 8 }
+  };
+
+  /** Alta de la credencial en el primer arranque: la elige el profesor. */
+  const crearCredencial = async (e) => {
+    e?.preventDefault();
+    const regla = REGLAS[tipoElegido];
+
+    if (!regla.valida(valorAlta)) {
+      setErrorAlta(tipoElegido === 'pin' ? 'El PIN debe ser 6 digitos exactos.' : 'La contrasena necesita al menos 8 caracteres.');
+      return;
+    }
+    if (valorAlta !== confirmacionAlta) {
+      setErrorAlta('Las dos casillas no coinciden.');
+      return;
+    }
+
+    setCreandoCredencial(true);
+    setErrorAlta(null);
+
+    try {
+      await api.configurarCredencial({ tipo: tipoElegido, valor: valorAlta });
+      guardarPin(valorAlta);
+      setEstadoAuth({ configurada: true, tipo: tipoElegido });
+      setPinListo(true);
+      setValorAlta('');
+      setConfirmacionAlta('');
+      loadInitialSessions();
+    } catch (err) {
+      setErrorAlta(err.message);
+    } finally {
+      setCreandoCredencial(false);
+    }
   };
 
   const confirmarPin = async (e) => {
@@ -311,6 +367,103 @@ export default function TeacherDashboard() {
     : '';
 
   // Puerta del PIN: el panel no se muestra hasta que el servidor lo acepta.
+  if (estadoAuth === null) {
+    return (
+      <div className="max-w-md mx-auto px-4 py-16 text-center text-sm text-slate-400">
+        Preparando el sistema...
+      </div>
+    );
+  }
+
+  // Primer arranque de esta instalacion: el profesor elige su propia llave.
+  if (!estadoAuth.configurada) {
+    const esPin = tipoElegido === 'pin';
+
+    return (
+      <div className="max-w-md mx-auto px-4 py-16">
+        <form
+          onSubmit={crearCredencial}
+          className="bg-slate-900 border border-slate-800 rounded-3xl p-8 shadow-2xl space-y-6"
+        >
+          <div className="text-center space-y-3">
+            <div className="w-16 h-16 rounded-3xl bg-emerald-600/20 border border-emerald-500/30 text-emerald-400 mx-auto flex items-center justify-center">
+              <KeyRound className="w-8 h-8" />
+            </div>
+            <h2 className="text-2xl font-black text-white">Crea tu llave de profesor</h2>
+            <p className="text-xs text-slate-400">
+              Es la primera vez que arranca este sistema. Elige con que quieres entrar:
+              nadie mas podra abrir el panel sin ella.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2">
+            {[
+              { valor: 'pin', titulo: 'PIN', detalle: '6 digitos' },
+              { valor: 'contrasena', titulo: 'Contrasena', detalle: 'minimo 8' }
+            ].map((opcion) => (
+              <button
+                key={opcion.valor}
+                type="button"
+                onClick={() => { setTipoElegido(opcion.valor); setValorAlta(''); setConfirmacionAlta(''); setErrorAlta(null); }}
+                className={`rounded-2xl px-4 py-3 border-2 transition text-left ${
+                  tipoElegido === opcion.valor
+                    ? 'border-emerald-500 bg-emerald-600/10 text-white'
+                    : 'border-slate-700 bg-slate-950 text-slate-400 hover:border-slate-600'
+                }`}
+              >
+                <span className="block text-sm font-black">{opcion.titulo}</span>
+                <span className="block text-[10px] uppercase tracking-wide">{opcion.detalle}</span>
+              </button>
+            ))}
+          </div>
+
+          <div className="space-y-3">
+            <input
+              type="password"
+              inputMode={esPin ? 'numeric' : 'text'}
+              maxLength={esPin ? 6 : undefined}
+              autoComplete="new-password"
+              autoFocus
+              value={valorAlta}
+              onChange={(e) => setValorAlta(e.target.value)}
+              placeholder={esPin ? '000000' : 'Tu contrasena'}
+              className={`w-full bg-slate-950 border-2 border-slate-700 focus:border-emerald-500 rounded-2xl px-4 py-3.5 text-white placeholder-slate-700 ${
+                esPin ? 'text-center text-2xl font-black tracking-[0.4em]' : 'text-base'
+              }`}
+            />
+            <input
+              type="password"
+              inputMode={esPin ? 'numeric' : 'text'}
+              maxLength={esPin ? 6 : undefined}
+              autoComplete="new-password"
+              value={confirmacionAlta}
+              onChange={(e) => setConfirmacionAlta(e.target.value)}
+              placeholder={esPin ? 'Repite el PIN' : 'Repite la contrasena'}
+              className={`w-full bg-slate-950 border-2 border-slate-700 focus:border-emerald-500 rounded-2xl px-4 py-3.5 text-white placeholder-slate-700 ${
+                esPin ? 'text-center text-2xl font-black tracking-[0.4em]' : 'text-base'
+              }`}
+            />
+          </div>
+
+          {errorAlta && <p className="text-xs text-rose-400 font-bold text-center">{errorAlta}</p>}
+
+          <button
+            type="submit"
+            disabled={creandoCredencial || !valorAlta || !confirmacionAlta}
+            className="w-full bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 disabled:opacity-40 disabled:cursor-not-allowed text-white font-black py-4 rounded-2xl text-base transition shadow-xl shadow-emerald-600/30"
+          >
+            {creandoCredencial ? 'Guardando...' : 'Crear y entrar'}
+          </button>
+
+          <p className="text-[10px] text-slate-600 text-center leading-relaxed">
+            Se guarda cifrada en esta computadora, nunca en claro. Si la olvidas no hay
+            forma de recuperarla: se borra con <span className="text-slate-500">npm run reset-credencial</span> y creas otra.
+          </p>
+        </form>
+      </div>
+    );
+  }
+
   if (!pinListo) {
     return (
       <div className="max-w-md mx-auto px-4 py-16">
@@ -323,9 +476,11 @@ export default function TeacherDashboard() {
           </div>
 
           <div className="space-y-1">
-            <h2 className="text-2xl font-black text-white">PIN de Profesor</h2>
+            <h2 className="text-2xl font-black text-white">
+              {estadoAuth.tipo === 'contrasena' ? 'Contrasena de Profesor' : 'PIN de Profesor'}
+            </h2>
             <p className="text-xs text-slate-400">
-              Lo imprime el servidor al arrancar. Se pide una sola vez por navegador.
+              La que creaste al instalar. Se pide una sola vez por navegador.
             </p>
           </div>
 
@@ -336,8 +491,10 @@ export default function TeacherDashboard() {
             autoFocus
             value={pinEscrito}
             onChange={(e) => setPinEscrito(e.target.value)}
-            placeholder="000000"
-            className="w-full bg-slate-950 border-2 border-slate-700 focus:border-indigo-500 rounded-2xl px-4 py-3.5 text-center text-2xl font-black tracking-[0.4em] text-white placeholder-slate-700"
+            placeholder={estadoAuth.tipo === 'contrasena' ? 'Tu contrasena' : '000000'}
+            className={`w-full bg-slate-950 border-2 border-slate-700 focus:border-indigo-500 rounded-2xl px-4 py-3.5 text-white placeholder-slate-700 ${
+              estadoAuth.tipo === 'contrasena' ? 'text-base' : 'text-center text-2xl font-black tracking-[0.4em]'
+            }`}
           />
 
           {errorPin && (
@@ -353,7 +510,7 @@ export default function TeacherDashboard() {
           </button>
 
           <p className="text-[10px] text-slate-600">
-            Si lo perdiste, revisa TEACHER_PIN en server/.env
+            Si la olvidaste: npm run reset-credencial, y creas otra.
           </p>
         </form>
       </div>

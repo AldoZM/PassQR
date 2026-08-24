@@ -8,14 +8,11 @@ import { fileURLToPath } from 'url';
 import db from './db.js';
 import { createApiRouter } from './routes/api.js';
 import { registrarSockets, iniciarEmisorDeTokens } from './sockets.js';
-import { asegurarPinProfesor } from './pinProfesor.js';
 import { montarClienteEstatico } from './clienteEstatico.js';
+import { credencial } from './credencial.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-
-// Se genera en el primer arranque y queda guardado en server/.env
-const PIN_PROFESOR = asegurarPinProfesor();
 
 const app = express();
 const server = http.createServer(app);
@@ -64,6 +61,13 @@ server.listen(PORT, '0.0.0.0', () => {
   } else {
     console.log(`\n⚠️  El cliente no esta compilado. Ejecuta: npm run build`);
   }
-  console.log(`\n\u{1F511} PIN de profesor: ${PIN_PROFESOR}`);
-  console.log('   El panel del profesor lo pide una sola vez por navegador.');
+  if (process.env.TEACHER_PIN) {
+    console.log(`\n\u{1F511} Credencial: TEACHER_PIN del entorno.`);
+  } else if (credencial.estaConfigurada()) {
+    console.log(`\n\u{1F511} Credencial de profesor configurada (${credencial.tipo()}).`);
+    console.log('   Si la olvidaste, ejecuta: npm run reset-credencial');
+  } else {
+    console.log(`\n\u{1F195} Primer arranque: abre http://localhost:${PORT} y crea tu PIN o contrasena.`);
+    console.log('   Hasta entonces el panel del profesor no opera.');
+  }
 });

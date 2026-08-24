@@ -17,10 +17,12 @@ export async function crearServidorDePrueba() {
   // Igual que con la base: el CSV de las pruebas jamas debe caer en la carpeta
   // registros/ del profesor, que lleva asistencias reales.
   process.env.PASSQR_CSV_DIR = path.join(carpeta, 'registros');
+  process.env.PASSQR_CREDENCIAL_PATH = path.join(carpeta, 'credencial.json');
 
   const { createApiRouter } = await import('../../src/routes/api.js');
   const { default: db } = await import('../../src/db.js');
   const { registroCsv } = await import('../../src/registroCsv.js');
+  const { credencial } = await import('../../src/credencial.js');
 
   // Red de seguridad del CSV: si apunta fuera de la carpeta temporal, abortamos.
   const rutaCsvDePrueba = registroCsv.rutaDe({ date: '2000-01-01', group_id: 'x', subject: 'y' });
@@ -56,6 +58,7 @@ export async function crearServidorDePrueba() {
     emitidos,
     baseUrl,
     carpetaCsv: process.env.PASSQR_CSV_DIR,
+    credencial,
     pedir: (ruta, opciones = {}) => fetch(`${baseUrl}${ruta}`, {
       ...opciones,
       headers: {

@@ -123,13 +123,15 @@ describe('Solo el profesor puede operar la clase', () => {
     assert.equal(res.status, 401);
   });
 
-  test('si el servidor no tiene PIN configurado, no deja pasar a nadie', async () => {
+  test('si el servidor no tiene credencial configurada, no deja pasar a nadie', async () => {
     delete process.env.TEACHER_PIN;
 
     const res = await servidor.pedir('/api/sessions');
     const cuerpo = await res.json();
 
+    // Cerrado, no abierto: sin credencial las rutas del profesor no se
+    // vuelven publicas, y el cuerpo le dice al panel que toca darla de alta.
     assert.equal(res.status, 503);
-    assert.match(cuerpo.error, /TEACHER_PIN/);
+    assert.equal(cuerpo.credencialPendiente, true);
   });
 });

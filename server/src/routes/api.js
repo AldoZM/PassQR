@@ -7,6 +7,7 @@ import { validateSessionToken, generateSessionToken } from '../tokenManager.js';
 import { pinEsValido } from '../pinProfesor.js';
 import { construirReporte } from '../reportes.js';
 import { registroCsv } from '../registroCsv.js';
+import { credencial } from '../credencial.js';
 
 function getAllValidIps() {
   const interfaces = os.networkInterfaces();
@@ -70,25 +71,75 @@ function sinLlave(sesion) {
  * descarga del Excel se abre con window.open y no puede mandar encabezados.
  */
 function exigirProfesor(req, res, next) {
-  const pinConfigurado = process.env.TEACHER_PIN;
+  // TEACHER_PIN en el entorno manda sobre todo: es la valvula de escape para
+  // despliegues donde no hay disco donde guardar el archivo de credencial.
+  const pinDelEntorno = process.env.TEACHER_PIN;
 
-  if (!pinConfigurado) {
+  if (!pinDelEntorno && !credencial.estaConfigurada()) {
     return res.status(503).json({
-      error: 'El servidor no tiene TEACHER_PIN configurado. Define TEACHER_PIN en server/.env y reinicia el servidor.'
+      error: 'Todavia no hay credencial de profesor. Abre el panel en la laptop para crearla.',
+      credencialPendiente: true
     });
   }
 
-  const pinRecibido = req.get('x-teacher-pin') || req.query.pin;
+  const recibido = req.get('x-teacher-pin') || req.query.pin;
+  const valido = pinDelEntorno ? pinEsValido(recibido) : credencial.verificar(recibido);
 
-  if (!pinRecibido || !pinEsValido(pinRecibido)) {
-    return res.status(401).json({ error: 'PIN de profesor invalido o ausente.' });
+  if (!recibido || !valido) {
+    return res.status(401).json({ error: 'Credencial de profesor invalida o ausente.' });
   }
 
   next();
 }
 
+/**
+ * El alta de la credencial solo se acepta desde la propia laptop del profesor.
+ *
+ * Sin esto, en el salon gana quien llegue primero: un alumno con la URL podria
+ * configurar la credencial y dejar al profesor fuera de su propia clase. El
+ * arranque de un boton abre justamente http://localhost, asi que el flujo
+ * normal no se entera de esta restriccion.
+ */
+export function esPeticionLocal(ip) {
+  if (!ip) return false;
+  const limpia = String(ip).replace(/^::ffff:/, '');
+  return limpia === '127.0.0.1' || limpia === '::1' || limpia === 'localhost';
+}
+
 export function createApiRouter(io) {
   const router = express.Router();
+
+  // ==========================================
+  // CREDENCIAL DEL PROFESOR
+  // ==========================================
+
+  // Publica a proposito: el panel necesita saber si toca dar de alta.
+  // No revela nada util, solo si existe credencial y de que tipo es.
+  router.get('/auth/estado', (req, res) => {
+    if (process.env.TEACHER_PIN) return res.json({ configurada: true, tipo: 'pin' });
+    res.json({ configurada: credencial.estaConfigurada(), tipo: credencial.tipo() });
+  });
+
+  router.post('/auth/configurar', (req, res) => {
+    if (process.env.TEACHER_PIN || credencial.estaConfigurada()) {
+      return res.status(409).json({ error: 'La credencial ya esta configurada.' });
+    }
+
+    if (!esPeticionLocal(req.ip)) {
+      return res.status(403).json({
+        error: 'La credencial se da de alta desde la laptop del profesor, en http://localhost:' +
+          (req.socket.localPort || 3001)
+      });
+    }
+
+    try {
+      const { tipo, valor } = req.body || {};
+      credencial.configurar({ tipo, valor });
+      res.status(201).json({ configurada: true, tipo });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
 
   // ==========================================
   // SESSIONS

@@ -64,6 +64,27 @@ async function pedirComoProfesor(ruta, opciones = {}, mensajePorDefecto = 'Error
 }
 
 export const api = {
+  /**
+   * Estado de la credencial. Es publica a proposito: el panel necesita saber
+   * si toca darla de alta antes de poder pedir nada protegido.
+   */
+  getEstadoAuth: async () => {
+    const res = await fetch(`${BACKEND_URL}/api/auth/estado`);
+    if (!res.ok) throw new Error('No se pudo consultar el estado de la credencial');
+    return res.json();
+  },
+
+  /** Alta de la credencial en el primer arranque. Solo funciona una vez. */
+  configurarCredencial: async ({ tipo, valor }) => {
+    const res = await fetch(`${BACKEND_URL}/api/auth/configurar`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tipo, valor })
+    });
+    if (!res.ok) throw new Error(await leerError(res, 'No se pudo crear la credencial'));
+    return res.json();
+  },
+
   // Sessions
   getSessions: () => pedirComoProfesor('/api/sessions', {}, 'Error al obtener sesiones'),
 
