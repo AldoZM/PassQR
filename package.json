@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Sistema de asistencia con QR dinámico para proyector y escaneo móvil",
   "private": true,
+  "type": "module",
   "scripts": {
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",

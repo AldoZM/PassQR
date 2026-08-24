@@ -20,10 +20,18 @@ function paso(texto) {
   console.log(`\n\u2192 ${texto}`);
 }
 
-function correr(comando, argumentos, cwd) {
-  const resultado = spawnSync(comando, argumentos, { cwd, stdio: 'inherit', shell: process.platform === 'win32' });
+/**
+ * Ejecuta un comando fijo del proyecto.
+ *
+ * Se pasa como una sola cadena y no como comando + argumentos: en Windows npm
+ * es un .cmd y hace falta shell, y Node avisa (DEP0190) de que los argumentos
+ * no se escapan al combinarlos con shell. Aqui no hay entrada de usuario, son
+ * comandos literales, pero el aviso ensuciaba el arranque del profesor.
+ */
+function correr(comando, cwd) {
+  const resultado = spawnSync(comando, { cwd, stdio: 'inherit', shell: true });
   if (resultado.status !== 0) {
-    console.error(`\n\u274c Fallo: ${comando} ${argumentos.join(' ')}`);
+    console.error(`\n\u274c Fallo: ${comando}`);
     process.exit(resultado.status ?? 1);
   }
 }
@@ -31,7 +39,7 @@ function correr(comando, argumentos, cwd) {
 function instalarSiFalta(carpeta, etiqueta) {
   if (fs.existsSync(path.join(carpeta, 'node_modules'))) return;
   paso(`Instalando dependencias de ${etiqueta} (solo la primera vez)...`);
-  correr(npm, ['install'], carpeta);
+  correr(`${npm} install`, carpeta);
 }
 
 /** IP de la LAN, la que los alumnos alcanzan desde su telefono. */
@@ -75,7 +83,7 @@ async function main() {
 
   if (necesitaCompilar({ rutaCliente: path.join(RAIZ, 'client') })) {
     paso('Compilando el cliente (solo cuando hay cambios)...');
-    correr(npm, ['run', 'build'], path.join(RAIZ, 'client'));
+    correr(`${npm} run build`, path.join(RAIZ, 'client'));
   } else {
     paso('El cliente ya esta compilado y al dia.');
   }
