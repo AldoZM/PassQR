@@ -3,10 +3,10 @@ import crypto from 'crypto';
 import os from 'os';
 import db from '../db.js';
 import { validateSessionToken, generateSessionToken } from '../tokenManager.js';
-import { pinEsValido } from '../pinProfesor.js';
 import { construirReporte } from '../reportes.js';
 import { registroCsv } from '../registroCsv.js';
 import { credencial } from '../credencial.js';
+import { verificador } from '../autenticacion.js';
 import { excelDeSesion, excelDeReporte } from '../excel.js';
 import { horaDeRegistro } from '../horas.js';
 
@@ -72,21 +72,15 @@ function sinLlave(sesion) {
  * descarga del Excel se abre con window.open y no puede mandar encabezados.
  */
 function exigirProfesor(req, res, next) {
-  // TEACHER_PIN en el entorno manda sobre todo: es la valvula de escape para
-  // despliegues donde no hay disco donde guardar el archivo de credencial.
-  const pinDelEntorno = process.env.TEACHER_PIN;
-
-  if (!pinDelEntorno && !credencial.estaConfigurada()) {
+  // La misma comprobacion que usa el WebSocket, para que no puedan divergir.
+  if (!verificador.hayCredencial()) {
     return res.status(503).json({
       error: 'Todavia no hay credencial de profesor. Abre el panel en la laptop para crearla.',
       credencialPendiente: true
     });
   }
 
-  const recibido = req.get('x-teacher-pin') || req.query.pin;
-  const valido = pinDelEntorno ? pinEsValido(recibido) : credencial.verificar(recibido);
-
-  if (!recibido || !valido) {
+  if (!verificador.esValida(req.get('x-teacher-pin') || req.query.pin)) {
     return res.status(401).json({ error: 'Credencial de profesor invalida o ausente.' });
   }
 
@@ -117,12 +111,11 @@ export function createApiRouter(io) {
   // Publica a proposito: el panel necesita saber si toca dar de alta.
   // No revela nada util, solo si existe credencial y de que tipo es.
   router.get('/auth/estado', (req, res) => {
-    if (process.env.TEACHER_PIN) return res.json({ configurada: true, tipo: 'pin' });
-    res.json({ configurada: credencial.estaConfigurada(), tipo: credencial.tipo() });
+    res.json({ configurada: verificador.hayCredencial(), tipo: verificador.tipo() });
   });
 
   router.post('/auth/configurar', (req, res) => {
-    if (process.env.TEACHER_PIN || credencial.estaConfigurada()) {
+    if (verificador.hayCredencial()) {
       return res.status(409).json({ error: 'La credencial ya esta configurada.' });
     }
 

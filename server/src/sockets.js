@@ -1,5 +1,5 @@
 import { generateSessionToken } from './tokenManager.js';
-import { pinEsValido } from './pinProfesor.js';
+import { verificador } from './autenticacion.js';
 import { registro } from './registro.js';
 
 /**
@@ -14,11 +14,11 @@ export function registrarSockets(io, db) {
     registro.info(`🔌 Cliente conectado: ${socket.id}`);
 
     socket.on('join_session', (sessionId, pin) => {
-      if (!pinEsValido(pin)) {
-        registro.aviso(`🚫 Socket ${socket.id} intento unirse a ${sessionId} sin PIN valido`);
+      if (!verificador.esValida(pin)) {
+        registro.aviso(`🚫 Socket ${socket.id} intento unirse a ${sessionId} sin credencial valida`);
         socket.emit('join_denied', {
           sessionId,
-          error: 'Se requiere el PIN de profesor para seguir esta clase.'
+          error: 'Se requiere la credencial de profesor para seguir esta clase.'
         });
         return;
       }

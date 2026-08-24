@@ -246,7 +246,7 @@ export default function TeacherDashboard() {
 
     const handleJoinDenied = () => {
       setPinListo(false);
-      setErrorPin('El servidor rechazó el PIN. Escríbelo de nuevo.');
+      setErrorPin('El servidor rechazó la credencial. Escríbela de nuevo.');
     };
 
     socket.on('join_denied', handleJoinDenied);

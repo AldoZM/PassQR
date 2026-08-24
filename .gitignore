@@ -9,6 +9,9 @@ dist-ssr/
 # Registro CSV en vivo (nombres y matriculas reales de alumnos)
 registros/
 
+# Credencial del profesor (su hash: nunca al repositorio)
+server/data/credencial.json
+
 # Base de datos local (contiene datos reales de alumnos)
 server/data/*.db
 server/data/*.db-shm
