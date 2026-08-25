@@ -242,6 +242,24 @@ export function createApiRouter(io, { descubrirIp = descubrirIpPublica } = {}) {
         });
       }
 
+      // La cerca del ADR-27: solo se registra quien sale por la misma red que
+      // el profesor. Si la sesion no tiene referencia, no hay cerca y pasa
+      // cualquiera: preferimos un colado a rechazar al grupo entero.
+      const ipAlumno = ipDeLaPeticion(req);
+      if (session.ip_referencia && !mismaRed(ipAlumno, session.ip_referencia)) {
+        io.to(`session:${session.id}`).emit('fuera_de_red', {
+          sessionId: session.id,
+          matricula: cleanMatricula,
+          ipAlumno,
+          timestamp: new Date().toISOString()
+        });
+
+        return res.status(403).json({
+          error: 'Estas fuera de la red del salon. Si estas en clase, pidele al profesor que te registre a mano.',
+          fueraDeRed: true
+        });
+      }
+
       // Check if already registered in this session
       const existing = db.prepare('SELECT * FROM attendances WHERE session_id = ? AND matricula = ?').get(session.id, cleanMatricula);
       if (existing) {
@@ -299,10 +317,10 @@ export function createApiRouter(io, { descubrirIp = descubrirIpPublica } = {}) {
       const status = elapsedMinutes > (session.late_threshold_minutes || 15) ? 'late' : 'present';
 
       const insertStmt = db.prepare(`
-        INSERT INTO attendances (session_id, matricula, name, status, device_fingerprint)
-        VALUES (?, ?, ?, ?, ?)
+        INSERT INTO attendances (session_id, matricula, name, status, device_fingerprint, ip_publica)
+        VALUES (?, ?, ?, ?, ?, ?)
       `);
-      const info = insertStmt.run(session.id, cleanMatricula, studentName, status, device_fingerprint || null);
+      const info = insertStmt.run(session.id, cleanMatricula, studentName, status, device_fingerprint || null, ipAlumno);
 
       const newAttendance = db.prepare('SELECT * FROM attendances WHERE id = ?').get(info.lastInsertRowid);
 
