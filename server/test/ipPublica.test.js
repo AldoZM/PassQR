@@ -101,5 +101,29 @@ describe('La IP publica del salon', () => {
     const fetchImpl = async () => ({ ok: true, text: async () => '<html>error</html>' });
     assert.equal(await descubrirIpPublica({ fetchImpl }), null);
   });
+
+  /**
+   * Una referencia con la que nadie coincide es peor que no tener cerca:
+   * rechaza al grupo entero. Cualquier texto con dos puntos pasaba por IPv6.
+   */
+  test('un mensaje de error con dos puntos no pasa por IPv6', async () => {
+    const fetchImpl = async () => ({ ok: true, text: async () => 'Error: rate limit exceeded' });
+    assert.equal(await descubrirIpPublica({ fetchImpl }), null);
+  });
+
+  test('tampoco pasa una URL, que tambien lleva dos puntos', async () => {
+    const fetchImpl = async () => ({ ok: true, text: async () => 'https://api.ipify.org' });
+    assert.equal(await descubrirIpPublica({ fetchImpl }), null);
+  });
+
+  test('una IPv6 de verdad si pasa', async () => {
+    const fetchImpl = async () => ({ ok: true, text: async () => '2806:2f0:5000:abcd::1' });
+    assert.equal(await descubrirIpPublica({ fetchImpl }), '2806:2f0:5000:abcd::1');
+  });
+
+  test('una IPv4 con octetos imposibles no pasa', async () => {
+    const fetchImpl = async () => ({ ok: true, text: async () => '999.1.1.1' });
+    assert.equal(await descubrirIpPublica({ fetchImpl }), null);
+  });
 });
 

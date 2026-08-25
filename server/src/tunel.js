@@ -15,6 +15,11 @@ const URL_DEL_TUNEL = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i;
 
 let procesoActual = null;
 
+/** Si hay un tunel vivo del que este modulo siga siendo dueno. */
+export function hayTunelAbierto() {
+  return procesoActual !== null;
+}
+
 export function cerrarTunel() {
   if (!procesoActual) return;
   const proceso = procesoActual;

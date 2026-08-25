@@ -11,12 +11,15 @@ describe('La sesion guarda la IP publica del salon', () => {
   before(async () => {
     // Mismo camino que networkInfo.test.js: la credencial sale del entorno.
     process.env.TEACHER_PIN = PIN;
+    // La cerca solo tiene sentido si el trafico entra por el tunel.
+    process.env.URL_PUBLICA = 'https://prueba-passqr.trycloudflare.com';
     servidor = await crearServidorDePrueba({ ipPublica: '132.248.10.5' });
   });
 
   after(async () => {
     await servidor.cerrar();
     delete process.env.TEACHER_PIN;
+    delete process.env.URL_PUBLICA;
   });
 
   beforeEach(() => {
@@ -173,5 +176,101 @@ describe('La cerca por IP publica', () => {
       .prepare('SELECT ip_publica FROM attendances WHERE matricula = ?')
       .get('315565405');
     assert.equal(fila.ip_publica, '132.248.10.5');
+  });
+});
+
+
+/**
+ * Sin tunel los alumnos entran por la LAN, con IPs privadas del salon. Una
+ * referencia publica no coincide con ninguna, asi que cercar ahi rechaza al
+ * grupo entero: justo lo que el diseno declaro inaceptable.
+ */
+describe('Sin tunel no hay cerca, aunque se sepa la IP publica', () => {
+  let servidor;
+
+  before(async () => {
+    process.env.TEACHER_PIN = PIN;
+    delete process.env.URL_PUBLICA;
+    servidor = await crearServidorDePrueba({ ipPublica: '132.248.10.5' });
+  });
+
+  after(async () => {
+    await servidor.cerrar();
+    delete process.env.TEACHER_PIN;
+  });
+
+  test('la sesion queda sin cerca y el panel lo sabe', async () => {
+    const respuesta = await servidor.pedir('/api/sessions', {
+      method: 'POST',
+      headers: { 'x-teacher-pin': PIN },
+      body: JSON.stringify({ subject: 'Calculo', group_id: 'Grupo 1' })
+    });
+
+    const cuerpo = await respuesta.json();
+    assert.equal(cuerpo.cercaActiva, false);
+
+    const fila = servidor.db.prepare('SELECT ip_referencia FROM sessions WHERE id = ?').get(cuerpo.id);
+    assert.equal(fila.ip_referencia, null);
+  });
+
+  test('y por lo tanto un alumno de la LAN pasa lista sin problema', async () => {
+    const crear = await servidor.pedir('/api/sessions', {
+      method: 'POST',
+      headers: { 'x-teacher-pin': PIN },
+      body: JSON.stringify({ subject: 'Algebra', group_id: 'Grupo 1' })
+    });
+    const sesion = await crear.json();
+    const fila = servidor.db.prepare('SELECT secret_key, rotation_interval FROM sessions WHERE id = ?').get(sesion.id);
+
+    sembrarAlumno(servidor.db, '315565409', 'Ana Lopez');
+    const { token } = generateSessionToken(sesion.id, fila.secret_key, fila.rotation_interval);
+
+    const respuesta = await servidor.pedir('/api/attendances/scan', {
+      method: 'POST',
+      headers: { 'cf-connecting-ip': '10.104.131.77' },
+      body: JSON.stringify({ token, matricula: '315565409', device_fingerprint: 'telefono-de-ana' })
+    });
+
+    assert.equal(respuesta.status, 201);
+  });
+});
+
+/**
+ * La IP de referencia no cambia entre clases. Averiguarla en cada una deja al
+ * profesor esperando frente al grupo cada vez que arranca.
+ */
+describe('La IP publica se averigua una sola vez', () => {
+  let servidor;
+  let llamadas;
+
+  before(async () => {
+    process.env.TEACHER_PIN = PIN;
+    process.env.URL_PUBLICA = 'https://prueba-passqr.trycloudflare.com';
+    llamadas = { total: 0 };
+    servidor = await crearServidorDePrueba({
+      descubrirIp: async () => {
+        llamadas.total += 1;
+        return '132.248.10.5';
+      }
+    });
+  });
+
+  after(async () => {
+    await servidor.cerrar();
+    delete process.env.TEACHER_PIN;
+    delete process.env.URL_PUBLICA;
+  });
+
+  test('dos clases seguidas no la consultan dos veces', async () => {
+    const crear = () => servidor.pedir('/api/sessions', {
+      method: 'POST',
+      headers: { 'x-teacher-pin': PIN },
+      body: JSON.stringify({ subject: 'Calculo', group_id: 'Grupo 1' })
+    });
+
+    await crear();
+    await crear();
+
+    assert.equal(llamadas.total, 1);
   });
 });

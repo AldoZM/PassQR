@@ -2,7 +2,7 @@ import test, { describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { abrirTunel, cerrarTunel } from '../src/tunel.js';
+import { abrirTunel, cerrarTunel, hayTunelAbierto } from '../src/tunel.js';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const FALSO = path.join(AQUI, 'helpers', 'cloudflaredFalso.js');
@@ -44,5 +44,28 @@ describe('El tunel publico', () => {
     await conElFalso('url');
     cerrarTunel();
     cerrarTunel();
+  });
+});
+
+/**
+ * El evento exit de un tunel ya cerrado llega tarde. Si anula la referencia
+ * global sin comprobar que siga siendo suya, deja al tunel siguiente sin
+ * quien lo cierre: vivo para siempre, y node --test esperandolo.
+ */
+describe('El exit tardio de un tunel cerrado', () => {
+  afterEach(() => cerrarTunel());
+
+  test('no deja huerfano al tunel que se abrio despues', async () => {
+    await conElFalso('url');
+    cerrarTunel();
+    assert.equal(hayTunelAbierto(), false);
+
+    // Tiempo para que llegue el exit del primero.
+    await new Promise((listo) => setTimeout(listo, 300));
+
+    await conElFalso('url');
+    await new Promise((listo) => setTimeout(listo, 300));
+
+    assert.equal(hayTunelAbierto(), true, 'el segundo tunel debe seguir siendo cerrable');
   });
 });

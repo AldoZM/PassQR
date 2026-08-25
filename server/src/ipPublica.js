@@ -68,6 +68,23 @@ export function mismaRed(a, b) {
 
 const SERVICIO_IP = 'https://api.ipify.org';
 
+const IPV4 = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+const IPV6 = /^[0-9a-f:]+$/i;
+
+/**
+ * Si esto acepta basura, esa basura se guarda como referencia de la clase y
+ * ningun alumno coincide con ella: el grupo entero rechazado. Por eso no basta
+ * con "trae dos puntos", que dejaba pasar un "Error: rate limit exceeded".
+ */
+function esDireccionIp(direccion) {
+  const v4 = direccion.match(IPV4);
+  if (v4) return v4.slice(1).every((octeto) => Number(octeto) <= 255);
+
+  if (!direccion.includes(':') || !IPV6.test(direccion)) return false;
+  // Una IPv6 valida trae al menos dos grupos y a lo sumo una abreviatura '::'.
+  return direccion.split('::').length <= 2 && direccion.split(':').length >= 3;
+}
+
 /**
  * La IP publica por la que sale esta maquina: la referencia de la cerca.
  *
@@ -88,8 +105,7 @@ export async function descubrirIpPublica({ fetchImpl = fetch, timeoutMs = 5000 }
     const direccion = normalizar(texto);
     if (!direccion) return null;
 
-    const pareceIp = /^\d+\.\d+\.\d+\.\d+$/.test(direccion) || direccion.includes(':');
-    return pareceIp ? direccion : null;
+    return esDireccionIp(direccion) ? direccion : null;
   } catch {
     return null;
   }

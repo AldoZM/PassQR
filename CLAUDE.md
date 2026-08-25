@@ -11,7 +11,7 @@ las cosas están como están, y qué quedó pendiente.
 ```bash
 npm run iniciar     # uso normal: un proceso, un puerto (3001), sirve API y aplicación juntas
 npm run dev         # desarrollo: servidor en 3001 + Vite en 5173 con recarga en caliente
-npm test            # 141 pruebas con node:test
+npm test            # 198 pruebas con node:test
 ```
 
 `iniciar.bat` (doble clic) hace lo mismo que `npm run iniciar`.
@@ -64,5 +64,5 @@ detectar `NODE_TEST_CONTEXT`.
 
 ## Historial de decisiones
 
-`BITACORA.md` lleva 27 ADRs numerados con el porqué de cada decisión, incluidas las
+`BITACORA.md` lleva 28 ADRs numerados con el porqué de cada decisión, incluidas las
 vulnerabilidades corregidas. Si tomas una decisión de diseño, agrega el ADR siguiente.

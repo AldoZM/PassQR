@@ -69,6 +69,30 @@ export function esPeticionLocal(ip) {
 export function createApiRouter(io, { descubrirIp = descubrirIpPublica } = {}) {
   const router = express.Router();
 
+  let ipDelSalon = null;
+
+  /**
+   * La IP publica contra la que se compara a cada alumno.
+   *
+   * Solo existe si el trafico entra por el tunel. Sin tunel los alumnos llegan
+   * por la LAN con IPs privadas del salon, que jamas coinciden con una IP
+   * publica: cercar ahi rechazaria al grupo entero, que es exactamente lo que
+   * esta cerca no puede hacer.
+   *
+   * Se consulta una sola vez y se recuerda: no cambia entre clases, y
+   * preguntarlo en cada una deja al profesor esperando frente al grupo. Un
+   * fallo no se recuerda, para que la clase siguiente lo vuelva a intentar.
+   */
+  async function referenciaDelSalon() {
+    if (!process.env.URL_PUBLICA) return null;
+    if (!ipDelSalon) ipDelSalon = await descubrirIp();
+    return ipDelSalon;
+  }
+
+  // Se adelanta el trabajo al arranque para que la primera clase del dia no
+  // pague la espera. Si falla, referenciaDelSalon lo reintenta.
+  referenciaDelSalon().catch(() => {});
+
   // ==========================================
   // CREDENCIAL DEL PROFESOR
   // ==========================================
@@ -134,7 +158,7 @@ export function createApiRouter(io, { descubrirIp = descubrirIpPublica } = {}) {
 
       // La cerca del ADR-27. Si no se puede averiguar, la sesion queda sin
       // cerca antes que rechazar a un grupo entero por un problema de red.
-      const ipReferencia = await descubrirIp();
+      const ipReferencia = await referenciaDelSalon();
 
       const stmt = db.prepare(`
         INSERT INTO sessions (id, subject, group_id, date, secret_key, is_active, rotation_interval, late_threshold_minutes, ip_referencia)

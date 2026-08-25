@@ -13,7 +13,7 @@ import express from 'express';
  */
 let carpetaGlobal = null;
 
-export async function crearServidorDePrueba({ ipPublica = null } = {}) {
+export async function crearServidorDePrueba({ ipPublica = null, descubrirIp } = {}) {
   if (!carpetaGlobal) {
     carpetaGlobal = fs.mkdtempSync(path.join(os.tmpdir(), 'passqr-test-'));
     process.env.ATTENDANCE_DB_PATH = path.join(carpetaGlobal, 'prueba.db');
@@ -52,7 +52,7 @@ export async function crearServidorDePrueba({ ipPublica = null } = {}) {
 
   const app = express();
   app.use(express.json());
-  app.use('/api', createApiRouter(io, { descubrirIp: async () => ipPublica }));
+  app.use('/api', createApiRouter(io, { descubrirIp: descubrirIp || (async () => ipPublica) }));
 
   const servidor = app.listen(0);
   await new Promise((resolve) => servidor.once('listening', resolve));
