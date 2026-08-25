@@ -43,6 +43,7 @@ db.exec(`
     is_active INTEGER DEFAULT 1,
     rotation_interval INTEGER DEFAULT 8,
     late_threshold_minutes INTEGER DEFAULT 15,
+    ip_referencia TEXT,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP
   );
 
@@ -54,10 +55,35 @@ db.exec(`
     timestamp DATETIME DEFAULT CURRENT_TIMESTAMP,
     status TEXT DEFAULT 'present', -- 'present', 'late', 'manual'
     device_fingerprint TEXT,
+    ip_publica TEXT,
     UNIQUE(session_id, matricula),
     FOREIGN KEY(session_id) REFERENCES sessions(id) ON DELETE CASCADE
   );
 `);
+
+/**
+ * Lleva una base ya creada al esquema de hoy.
+ *
+ * CREATE TABLE IF NOT EXISTS no toca una tabla que ya existe, y la base del
+ * profesor tiene clases y asistencias reales que no se pueden recrear. Es
+ * idempotente: en una instalacion nueva no hace nada, porque las columnas ya
+ * vienen en el CREATE TABLE.
+ */
+export function migrar(conexion) {
+  const columnasDe = (tabla) =>
+    conexion.prepare(`PRAGMA table_info(${tabla})`).all().map((c) => c.name);
+
+  const agregar = (tabla, columna, tipo) => {
+    if (!columnasDe(tabla).includes(columna)) {
+      conexion.exec(`ALTER TABLE ${tabla} ADD COLUMN ${columna} ${tipo}`);
+    }
+  };
+
+  agregar('sessions', 'ip_referencia', 'TEXT');
+  agregar('attendances', 'ip_publica', 'TEXT');
+}
+
+migrar(db);
 
 // Seed default students if empty
 const count = db.prepare('SELECT COUNT(*) as count FROM students').get().count;
