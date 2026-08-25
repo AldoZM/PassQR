@@ -1,0 +1,21 @@
+# El proyecto se usa en Windows y en macOS. Los finales de linea de los
+# lanzadores no son cosmeticos: un iniciar.command con CRLF falla en macOS con
+# "\r: command not found", y un iniciar.bat con LF se rompe en cmd.exe.
+
+*.command text eol=lf
+*.sh      text eol=lf
+*.bat     text eol=crlf
+
+# El resto queda normalizado a LF en el repositorio.
+*.js   text eol=lf
+*.jsx  text eol=lf
+*.json text eol=lf
+*.css  text eol=lf
+*.html text eol=lf
+*.md   text eol=lf
+
+# Binarios: que git no los toque.
+*.png binary
+*.svg text eol=lf
+*.db  binary
+*.xlsx binary

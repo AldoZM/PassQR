@@ -1,6 +1,5 @@
 import express from 'express';
 import crypto from 'crypto';
-import os from 'os';
 import db from '../db.js';
 import { validateSessionToken, generateSessionToken } from '../tokenManager.js';
 import { construirReporte } from '../reportes.js';
@@ -9,44 +8,7 @@ import { credencial } from '../credencial.js';
 import { verificador } from '../autenticacion.js';
 import { excelDeSesion, excelDeReporte } from '../excel.js';
 import { horaDeRegistro } from '../horas.js';
-
-function getAllValidIps() {
-  const interfaces = os.networkInterfaces();
-  const validIps = [];
-
-  for (const [name, ifaces] of Object.entries(interfaces)) {
-    const lowerName = name.toLowerCase();
-    // Skip virtual/vpn adapters
-    if (lowerName.includes('tailscale') || lowerName.includes('virtual') || lowerName.includes('loopback') || lowerName.includes('bluetooth') || lowerName.includes('wsl')) {
-      continue;
-    }
-
-    for (const iface of ifaces) {
-      if (iface.family === 'IPv4' && !iface.internal) {
-        // Skip autoconfig 169.254.x.x
-        if (iface.address.startsWith('169.254.')) continue;
-        // Skip Tailscale CGNAT 100.x.x.x
-        if (iface.address.startsWith('100.')) continue;
-
-        validIps.push({
-          name,
-          ip: iface.address,
-          isLan: iface.address.startsWith('192.168.') || iface.address.startsWith('10.') || iface.address.startsWith('172.')
-        });
-      }
-    }
-  }
-
-  // Prioritize 192.168.x.x or 10.x.x.x LAN IPs
-  validIps.sort((a, b) => (b.isLan ? 1 : 0) - (a.isLan ? 1 : 0));
-  return validIps;
-}
-
-function getLocalIp() {
-  const ips = getAllValidIps();
-  if (ips.length > 0) return ips[0].ip;
-  return '192.168.100.4';
-}
+import { elegirIpDeLaRed, ipsCandidatas } from '../redLocal.js';
 
 /**
  * Quita la llave HMAC antes de responder. Es lo unico que impide falsificar
@@ -627,8 +589,8 @@ export function createApiRouter(io) {
 
   // Get network IP info for QR code URL generation
   router.get('/network-info', exigirProfesor, (req, res) => {
-    const localIp = getLocalIp();
-    const allIps = getAllValidIps();
+    const localIp = elegirIpDeLaRed();
+    const allIps = ipsCandidatas();
     // El puerto sale del socket de esta misma peticion: el servidor sirve el
     // cliente compilado, asi que la direccion por la que entro el profesor es
     // la misma que debe llevar el QR. Nada de puertos escritos en duro.

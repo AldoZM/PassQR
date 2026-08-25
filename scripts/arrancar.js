@@ -7,10 +7,11 @@
  */
 import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
-import os from 'os';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { necesitaCompilar } from '../server/src/compilacionCliente.js';
+import { elegirIpDeLaRed } from '../server/src/redLocal.js';
+import { consejoDeInstalacion } from '../server/src/consejoDeInstalacion.js';
 
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUERTO = process.env.PORT || 3001;
@@ -39,21 +40,15 @@ function correr(comando, cwd) {
 function instalarSiFalta(carpeta, etiqueta) {
   if (fs.existsSync(path.join(carpeta, 'node_modules'))) return;
   paso(`Instalando dependencias de ${etiqueta} (solo la primera vez)...`);
-  correr(`${npm} install`, carpeta);
-}
-
-/** IP de la LAN, la que los alumnos alcanzan desde su telefono. */
-function ipDeLaRed() {
-  for (const [nombre, interfaces] of Object.entries(os.networkInterfaces())) {
-    const minusculas = nombre.toLowerCase();
-    if (/tailscale|virtual|loopback|bluetooth|wsl/.test(minusculas)) continue;
-    for (const red of interfaces) {
-      if (red.family !== 'IPv4' || red.internal) continue;
-      if (red.address.startsWith('169.254.') || red.address.startsWith('100.')) continue;
-      return red.address;
-    }
+  const resultado = spawnSync(`${npm} install`, { cwd: carpeta, stdio: 'inherit', shell: true });
+  if (resultado.status !== 0) {
+    // Un muro de errores de node-gyp no le sirve a quien va a dar clase.
+    console.error(`
+❌ No se pudieron instalar las dependencias de ${etiqueta}.
+`);
+    console.error(consejoDeInstalacion());
+    process.exit(resultado.status ?? 1);
   }
-  return 'localhost';
 }
 
 function abrirNavegador(url) {
@@ -99,7 +94,7 @@ async function main() {
   process.on('SIGINT', () => servidor.kill('SIGINT'));
 
   if (await esperarAlServidor(`http://localhost:${PUERTO}/api/health`)) {
-    const ip = ipDeLaRed();
+    const ip = elegirIpDeLaRed();
     console.log('\n' + '='.repeat(55));
     console.log(`  Panel del profesor:  http://localhost:${PUERTO}`);
     console.log(`  Para los alumnos:    http://${ip}:${PUERTO}`);
