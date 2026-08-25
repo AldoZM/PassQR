@@ -9,6 +9,7 @@ import { verificador } from '../autenticacion.js';
 import { excelDeSesion, excelDeReporte } from '../excel.js';
 import { horaDeRegistro } from '../horas.js';
 import { elegirIpDeLaRed, ipsCandidatas } from '../redLocal.js';
+import { ipDeLaPeticion, mismaRed, descubrirIpPublica } from '../ipPublica.js';
 
 /**
  * Quita la llave HMAC antes de responder. Es lo unico que impide falsificar
@@ -23,7 +24,9 @@ function horaLocal(fecha = new Date()) {
 
 function sinLlave(sesion) {
   if (!sesion) return sesion;
-  const { secret_key, ...publica } = sesion;
+  // La llave HMAC es lo unico que impide falsificar el QR. La IP de referencia
+  // no es un secreto, pero es de la red del profesor y el alumno no la necesita.
+  const { secret_key, ip_referencia, ...publica } = sesion;
   return publica;
 }
 
@@ -63,7 +66,7 @@ export function esPeticionLocal(ip) {
   return limpia === '127.0.0.1' || limpia === '::1' || limpia === 'localhost';
 }
 
-export function createApiRouter(io) {
+export function createApiRouter(io, { descubrirIp = descubrirIpPublica } = {}) {
   const router = express.Router();
 
   // ==========================================
@@ -118,7 +121,7 @@ export function createApiRouter(io) {
   });
 
   // Create a new session
-  router.post('/sessions', exigirProfesor, (req, res) => {
+  router.post('/sessions', exigirProfesor, async (req, res) => {
     try {
       const { subject, group_id, rotation_interval = 8, late_threshold_minutes = 15 } = req.body;
       if (!subject || !group_id) {
@@ -129,14 +132,18 @@ export function createApiRouter(io) {
       const secret_key = crypto.randomBytes(16).toString('hex');
       const date = new Date().toISOString().split('T')[0];
 
+      // La cerca del ADR-27. Si no se puede averiguar, la sesion queda sin
+      // cerca antes que rechazar a un grupo entero por un problema de red.
+      const ipReferencia = await descubrirIp();
+
       const stmt = db.prepare(`
-        INSERT INTO sessions (id, subject, group_id, date, secret_key, is_active, rotation_interval, late_threshold_minutes)
-        VALUES (?, ?, ?, ?, ?, 1, ?, ?)
+        INSERT INTO sessions (id, subject, group_id, date, secret_key, is_active, rotation_interval, late_threshold_minutes, ip_referencia)
+        VALUES (?, ?, ?, ?, ?, 1, ?, ?, ?)
       `);
-      stmt.run(id, subject, group_id, date, secret_key, Number(rotation_interval), Number(late_threshold_minutes));
+      stmt.run(id, subject, group_id, date, secret_key, Number(rotation_interval), Number(late_threshold_minutes), ipReferencia);
 
       const newSession = db.prepare('SELECT * FROM sessions WHERE id = ?').get(id);
-      res.status(201).json(sinLlave(newSession));
+      res.status(201).json({ ...sinLlave(newSession), cercaActiva: Boolean(ipReferencia) });
     } catch (err) {
       res.status(500).json({ error: err.message });
     }

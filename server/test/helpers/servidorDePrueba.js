@@ -11,13 +11,18 @@ import express from 'express';
  * Debe llamarse ANTES de importar db.js, porque la ruta de la base se lee
  * al momento de importar el modulo.
  */
-export async function crearServidorDePrueba() {
-  const carpeta = fs.mkdtempSync(path.join(os.tmpdir(), 'passqr-test-'));
-  process.env.ATTENDANCE_DB_PATH = path.join(carpeta, 'prueba.db');
-  // Igual que con la base: el CSV de las pruebas jamas debe caer en la carpeta
-  // registros/ del profesor, que lleva asistencias reales.
-  process.env.PASSQR_CSV_DIR = path.join(carpeta, 'registros');
-  process.env.PASSQR_CREDENCIAL_PATH = path.join(carpeta, 'credencial.json');
+let carpetaGlobal = null;
+
+export async function crearServidorDePrueba({ ipPublica = null } = {}) {
+  if (!carpetaGlobal) {
+    carpetaGlobal = fs.mkdtempSync(path.join(os.tmpdir(), 'passqr-test-'));
+    process.env.ATTENDANCE_DB_PATH = path.join(carpetaGlobal, 'prueba.db');
+    // Igual que con la base: el CSV de las pruebas jamas debe caer en la carpeta
+    // registros/ del profesor, que lleva asistencias reales.
+    process.env.PASSQR_CSV_DIR = path.join(carpetaGlobal, 'registros');
+    process.env.PASSQR_CREDENCIAL_PATH = path.join(carpetaGlobal, 'credencial.json');
+  }
+  const carpeta = carpetaGlobal;
 
   const { createApiRouter } = await import('../../src/routes/api.js');
   const { default: db } = await import('../../src/db.js');
@@ -47,7 +52,7 @@ export async function crearServidorDePrueba() {
 
   const app = express();
   app.use(express.json());
-  app.use('/api', createApiRouter(io));
+  app.use('/api', createApiRouter(io, { descubrirIp: async () => ipPublica }));
 
   const servidor = app.listen(0);
   await new Promise((resolve) => servidor.once('listening', resolve));
@@ -68,8 +73,6 @@ export async function crearServidorDePrueba() {
     }),
     cerrar: async () => {
       await new Promise((resolve) => servidor.close(resolve));
-      db.close();
-      fs.rmSync(carpeta, { recursive: true, force: true });
     }
   };
 }
