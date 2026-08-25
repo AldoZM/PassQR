@@ -72,7 +72,10 @@ export function abrirTunel({
     });
 
     proceso.on('exit', (codigo) => {
-      procesoActual = null;
+      // Solo suelta la referencia si sigue siendo suya. El evento llega tarde,
+      // y si para entonces ya se abrio otro tunel, anularla a ciegas dejaria a
+      // ese otro sin quien lo cierre: vivo para siempre.
+      if (procesoActual === proceso) procesoActual = null;
       terminar(reject, new Error(`El tunel termino con codigo ${codigo} sin anunciar una URL.`));
     });
   });
