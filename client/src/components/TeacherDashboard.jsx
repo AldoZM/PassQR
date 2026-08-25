@@ -45,6 +45,8 @@ export default function TeacherDashboard() {
   const [isLightMode, setIsLightMode] = useState(false); // High brightness mode for sunlight projectors
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [deviceAlerts, setDeviceAlerts] = useState([]);
+  const [redAlerts, setRedAlerts] = useState([]);
+  const [cercaActiva, setCercaActiva] = useState(null);
 
   // Puerta del PIN: sin el, el servidor responde 401 a todo lo del profesor.
   const [pinListo, setPinListo] = useState(() => !!obtenerPin());
@@ -248,6 +250,17 @@ export default function TeacherDashboard() {
       ].slice(0, 5));
     };
 
+    const handleFueraDeRed = (payload) => {
+      setRedAlerts(prev => [
+        {
+          id: `${payload.matricula}-${payload.timestamp}`,
+          matricula: payload.matricula,
+          hora: horaDeRegistro(payload.timestamp)
+        },
+        ...prev.filter(a => a.matricula !== payload.matricula)
+      ].slice(0, 5));
+    };
+
     const handleJoinDenied = () => {
       setPinListo(false);
       setErrorPin('El servidor rechazó la credencial. Escríbela de nuevo.');
@@ -257,6 +270,7 @@ export default function TeacherDashboard() {
     socket.on('token_refresh', handleTokenRefresh);
     socket.on('new_attendance', handleNewAttendance);
     socket.on('device_blocked', handleDeviceBlocked);
+    socket.on('fuera_de_red', handleFueraDeRed);
 
     return () => {
       socket.emit('leave_session', activeSession.id);
@@ -264,6 +278,7 @@ export default function TeacherDashboard() {
       socket.off('token_refresh', handleTokenRefresh);
       socket.off('new_attendance', handleNewAttendance);
       socket.off('device_blocked', handleDeviceBlocked);
+      socket.off('fuera_de_red', handleFueraDeRed);
     };
   }, [activeSession?.id]);
 
@@ -279,6 +294,8 @@ export default function TeacherDashboard() {
       setActiveSession(created);
       setAttendances([]);
       setDeviceAlerts([]);
+      setRedAlerts([]);
+      setCercaActiva(Boolean(created.cercaActiva));
       loadInitialSessions();
     } catch (err) {
       if (!manejarError(err)) alert('Error al iniciar: ' + err.message);
@@ -755,6 +772,17 @@ export default function TeacherDashboard() {
                 </div>
               </div>
 
+              {/* La cerca no se pudo establecer: la lista se lee distinto */}
+              {cercaActiva === false && (
+                <div className="bg-slate-500/10 border border-slate-500/40 rounded-2xl p-4">
+                  <p className="text-[11px] leading-relaxed text-slate-300">
+                    <span className="font-bold">Sin cerca de red en esta clase.</span> No se pudo
+                    averiguar la IP del salon, asi que cualquiera con el codigo puede registrarse,
+                    este o no en el aula.
+                  </p>
+                </div>
+              )}
+
               {/* Alertas: intentos bloqueados de pasar lista por un companero */}
               {deviceAlerts.length > 0 && (
                 <div className="bg-amber-500/10 border border-amber-500/40 rounded-2xl p-4 space-y-3">
@@ -784,6 +812,39 @@ export default function TeacherDashboard() {
 
                   <p className="text-[10px] text-amber-400/70">
                     Si el caso es legitimo, registralo con el Pase Manual.
+                  </p>
+                </div>
+              )}
+
+              {/* Rechazos de la cerca: normalmente alumnos con datos moviles */}
+              {redAlerts.length > 0 && (
+                <div className="bg-sky-500/10 border border-sky-500/40 rounded-2xl p-4 space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <h4 className="text-xs font-bold text-sky-300 uppercase tracking-wider flex items-center gap-2">
+                      <ShieldAlert className="w-4 h-4" />
+                      Fuera de la red del salon
+                    </h4>
+                    <button
+                      onClick={() => setRedAlerts([])}
+                      className="text-sky-400/70 hover:text-sky-200 transition"
+                      title="Descartar alertas"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="space-y-2">
+                    {redAlerts.map((alerta) => (
+                      <div key={alerta.id} className="text-[11px] leading-relaxed text-sky-100/90">
+                        <span className="font-bold">{alerta.matricula}</span> intento registrarse a
+                        las {alerta.hora} desde fuera de la red del salon.
+                      </div>
+                    ))}
+                  </div>
+
+                  <p className="text-[10px] text-sky-400/70">
+                    Casi siempre es un alumno con datos moviles. Si esta en clase, registralo con el
+                    Pase Manual.
                   </p>
                 </div>
               )}
