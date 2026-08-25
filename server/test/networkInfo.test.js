@@ -33,4 +33,27 @@ describe('El QR anuncia el puerto donde de verdad escucha el servidor', () => {
 
     assert.match(info.fullBaseUrl, new RegExp(`:${puertoReal}$`));
   });
+
+  test('anuncia la URL publica cuando hay tunel', async () => {
+    process.env.URL_PUBLICA = 'https://prueba-passqr.trycloudflare.com';
+    try {
+      const respuesta = await servidor.pedir('/api/network-info', {
+        headers: { 'x-teacher-pin': PIN }
+      });
+      const cuerpo = await respuesta.json();
+      assert.equal(cuerpo.urlPublica, 'https://prueba-passqr.trycloudflare.com');
+    } finally {
+      delete process.env.URL_PUBLICA;
+    }
+  });
+
+  test('sin tunel la URL publica es null y la LAN sigue sirviendo', async () => {
+    delete process.env.URL_PUBLICA;
+    const respuesta = await servidor.pedir('/api/network-info', {
+      headers: { 'x-teacher-pin': PIN }
+    });
+    const cuerpo = await respuesta.json();
+    assert.equal(cuerpo.urlPublica, null);
+    assert.ok(cuerpo.localIp);
+  });
 });

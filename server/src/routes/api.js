@@ -625,7 +625,10 @@ export function createApiRouter(io, { descubrirIp = descubrirIpPublica } = {}) {
       localIp,
       allIps,
       port,
-      fullBaseUrl: `http://${host}:${port}`
+      fullBaseUrl: `http://${host}:${port}`,
+      // El servidor no lanza el tunel ni lo conoce: solo repite lo que
+      // arrancar.js le dijo. Asi sigue siendo probable sin procesos externos.
+      urlPublica: process.env.URL_PUBLICA || null
     });
   });
 

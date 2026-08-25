@@ -12,6 +12,7 @@ import { fileURLToPath } from 'url';
 import { necesitaCompilar } from '../server/src/compilacionCliente.js';
 import { elegirIpDeLaRed } from '../server/src/redLocal.js';
 import { consejoDeInstalacion } from '../server/src/consejoDeInstalacion.js';
+import { abrirTunel, cerrarTunel } from '../server/src/tunel.js';
 
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUERTO = process.env.PORT || 3001;
@@ -83,21 +84,46 @@ async function main() {
     paso('El cliente ya esta compilado y al dia.');
   }
 
+  // El tunel primero: el servidor necesita la URL en su entorno, y el QR la
+  // necesita desde el primer token. Ver el ADR-26.
+  let urlPublica = null;
+  paso('Abriendo el tunel publico (los alumnos entran por aqui)...');
+  try {
+    const tunel = await abrirTunel({ puerto: PUERTO });
+    urlPublica = tunel.url;
+  } catch (err) {
+    // Sin tunel se sigue: en una red sin aislamiento la LAN alcanza, y sin
+    // internet es lo unico que hay. Un problema de red no tumba una clase.
+    console.warn(`\n⚠️  No se pudo abrir el tunel: ${err.message}`);
+    console.warn('   Se sigue en modo LAN. Los alumnos solo podran entrar si');
+    console.warn('   la red del salon permite el trafico entre dispositivos.\n');
+  }
+
   paso('Arrancando el servidor...');
   const servidor = spawn(process.execPath, [path.join(RAIZ, 'server', 'src', 'index.js')], {
     cwd: RAIZ,
     stdio: 'inherit',
-    env: { ...process.env, PORT: String(PUERTO) }
+    env: { ...process.env, PORT: String(PUERTO), ...(urlPublica ? { URL_PUBLICA: urlPublica } : {}) }
   });
 
-  servidor.on('exit', (codigo) => process.exit(codigo ?? 0));
-  process.on('SIGINT', () => servidor.kill('SIGINT'));
+  servidor.on('exit', (codigo) => {
+    cerrarTunel();
+    process.exit(codigo ?? 0);
+  });
+  process.on('SIGINT', () => {
+    cerrarTunel();
+    servidor.kill('SIGINT');
+  });
 
   if (await esperarAlServidor(`http://localhost:${PUERTO}/api/health`)) {
     const ip = elegirIpDeLaRed();
     console.log('\n' + '='.repeat(55));
     console.log(`  Panel del profesor:  http://localhost:${PUERTO}`);
-    console.log(`  Para los alumnos:    http://${ip}:${PUERTO}`);
+    if (urlPublica) {
+      console.log(`  Para los alumnos:    ${urlPublica}`);
+    } else {
+      console.log(`  Para los alumnos:    http://${ip}:${PUERTO}  (solo LAN)`);
+    }
     console.log('='.repeat(55));
     console.log('  Deja esta ventana abierta durante la clase.');
     console.log('  Para cerrar todo: Ctrl+C\n');

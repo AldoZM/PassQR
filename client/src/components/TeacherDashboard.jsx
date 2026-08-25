@@ -160,10 +160,14 @@ export default function TeacherDashboard() {
     if (!pinListo) return;
 
     api.getNetworkInfo().then(info => {
-      // El servidor sabe la IP de la LAN; el puerto correcto es el de esta
-      // misma pestana, porque es ahi donde vive el cliente: 3001 cuando lo
-      // sirve Express, 5173 cuando corre Vite en desarrollo.
-      if (info?.localIp && info.localIp !== 'localhost') {
+      // Con tunel, la URL publica manda: es la unica que alcanza el telefono
+      // del alumno cuando la red del salon aisla clientes. Ya trae protocolo y
+      // no lleva puerto, asi que se usa tal cual.
+      if (info?.urlPublica) {
+        setNetworkBaseUrl(info.urlPublica);
+      } else if (info?.localIp && info.localIp !== 'localhost') {
+        // Respaldo por LAN: el puerto sale de esta misma pestana, porque es
+        // donde vive el cliente.
         const puerto = window.location.port ? `:${window.location.port}` : '';
         setNetworkBaseUrl(`http://${info.localIp}${puerto}`);
       } else if (info?.fullBaseUrl) {
