@@ -8,6 +8,11 @@
  */
 const modo = process.argv[2];
 
+if (!modo) {
+  // Cuando node --test descubre este archivo como parte de test/
+  process.exit(0);
+}
+
 if (modo === 'url') {
   process.stderr.write('2026-08-24T01:00:00Z INF Requesting new quick tunnel...\n');
   process.stderr.write('+---------------------------------------------+\n');
