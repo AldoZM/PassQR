@@ -65,3 +65,33 @@ export function mismaRed(a, b) {
 
   return uno === dos;
 }
+
+const SERVICIO_IP = 'https://api.ipify.org';
+
+/**
+ * La IP publica por la que sale esta maquina: la referencia de la cerca.
+ *
+ * No se puede sacar de la peticion del profesor, porque el abre el panel en
+ * localhost y por ahi el servidor solo ve 127.0.0.1.
+ *
+ * Ante cualquier fallo devuelve null, y quien llama debe entenderlo como
+ * "sesion sin cerca". Nunca lanza: una cerca que no sabe contra que comparar
+ * no puede rechazar a nadie, y bloquear al grupo entero por un problema de
+ * red seria el peor resultado posible.
+ */
+export async function descubrirIpPublica({ fetchImpl = fetch, timeoutMs = 5000 } = {}) {
+  try {
+    const respuesta = await fetchImpl(SERVICIO_IP, { signal: AbortSignal.timeout(timeoutMs) });
+    if (!respuesta?.ok) return null;
+
+    const texto = (await respuesta.text())?.trim();
+    const direccion = normalizar(texto);
+    if (!direccion) return null;
+
+    const pareceIp = /^\d+\.\d+\.\d+\.\d+$/.test(direccion) || direccion.includes(':');
+    return pareceIp ? direccion : null;
+  } catch {
+    return null;
+  }
+}
+

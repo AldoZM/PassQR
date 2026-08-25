@@ -73,3 +73,33 @@ describe('Normalizacion de direcciones', () => {
     assert.equal(mismaRed('', ''), false);
   });
 });
+
+import { descubrirIpPublica } from '../src/ipPublica.js';
+
+/**
+ * De aqui sale la referencia contra la que se compara a cada alumno. El caso
+ * que mas caro sale es el del fallo: si esto devolviera algo inventado en vez
+ * de null, la cerca rechazaria al grupo entero.
+ */
+describe('La IP publica del salon', () => {
+  test('devuelve la direccion que responde el servicio', async () => {
+    const fetchImpl = async () => ({ ok: true, text: async () => '132.248.10.5\n' });
+    assert.equal(await descubrirIpPublica({ fetchImpl }), '132.248.10.5');
+  });
+
+  test('devuelve null si el servicio contesta con error', async () => {
+    const fetchImpl = async () => ({ ok: false, text: async () => '' });
+    assert.equal(await descubrirIpPublica({ fetchImpl }), null);
+  });
+
+  test('devuelve null si la peticion revienta, sin propagar el error', async () => {
+    const fetchImpl = async () => { throw new Error('sin red'); };
+    assert.equal(await descubrirIpPublica({ fetchImpl }), null);
+  });
+
+  test('devuelve null si la respuesta no parece una IP', async () => {
+    const fetchImpl = async () => ({ ok: true, text: async () => '<html>error</html>' });
+    assert.equal(await descubrirIpPublica({ fetchImpl }), null);
+  });
+});
+
