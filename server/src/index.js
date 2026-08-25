@@ -10,6 +10,9 @@ import { createApiRouter } from './routes/api.js';
 import { registrarSockets, iniciarEmisorDeTokens } from './sockets.js';
 import { montarClienteEstatico } from './clienteEstatico.js';
 import { credencial } from './credencial.js';
+import { origenesPermitidos } from './corsOrigenes.js';
+
+export { origenesPermitidos };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -21,7 +24,7 @@ const PORT = process.env.PORT || 3001;
 
 // Middlewares
 app.use(cors({
-  origin: '*',
+  origin: origenesPermitidos(),
   methods: ['GET', 'POST', 'PATCH', 'DELETE', 'PUT']
 }));
 app.use(express.json());
@@ -29,7 +32,7 @@ app.use(express.json());
 // Setup Socket.IO
 const io = new Server(server, {
   cors: {
-    origin: '*',
+    origin: origenesPermitidos(),
     methods: ['GET', 'POST']
   }
 });
