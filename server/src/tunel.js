@@ -1,4 +1,6 @@
 import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import { bin, install } from 'cloudflared';
 
 /**
  * El unico lugar que sabe de cloudflared.
@@ -14,6 +16,28 @@ import { spawn } from 'node:child_process';
 const URL_DEL_TUNEL = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i;
 
 let procesoActual = null;
+
+/**
+ * Ruta absoluta del binario, la del paquete instalado.
+ *
+ * No puede ser el nombre suelto 'cloudflared': `iniciar.bat` e
+ * `iniciar.command` lanzan `node scripts/arrancar.js` directo, sin pasar por
+ * npm, asi que `node_modules/.bin` no esta en el PATH y spawn responde ENOENT.
+ * El tunel no abriria nunca por el unico camino que usa el profesor.
+ */
+export function rutaDelBinario() {
+  return bin;
+}
+
+/**
+ * Baja el binario si falta. En un clon recien hecho no esta, y el profesor no
+ * tiene por que enterarse: es parte de "un boton y arranca todo".
+ */
+export async function asegurarBinario() {
+  if (fs.existsSync(bin)) return bin;
+  await install(bin);
+  return bin;
+}
 
 /** Si hay un tunel vivo del que este modulo siga siendo dueno. */
 export function hayTunelAbierto() {
@@ -33,7 +57,7 @@ export function cerrarTunel() {
 
 export function abrirTunel({
   puerto,
-  comando = 'cloudflared',
+  comando = bin,
   argumentos = ['tunnel', '--url', `http://localhost:${puerto}`],
   timeoutMs = 20000
 } = {}) {

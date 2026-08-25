@@ -2,7 +2,8 @@ import test, { describe, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { abrirTunel, cerrarTunel, hayTunelAbierto } from '../src/tunel.js';
+import { abrirTunel, cerrarTunel, hayTunelAbierto, rutaDelBinario } from '../src/tunel.js';
+import fs from 'node:fs';
 
 const AQUI = path.dirname(fileURLToPath(import.meta.url));
 const FALSO = path.join(AQUI, 'helpers', 'cloudflaredFalso.js');
@@ -67,5 +68,31 @@ describe('El exit tardio de un tunel cerrado', () => {
     await new Promise((listo) => setTimeout(listo, 300));
 
     assert.equal(hayTunelAbierto(), true, 'el segundo tunel debe seguir siendo cerrable');
+  });
+});
+
+/**
+ * iniciar.bat e iniciar.command llaman `node scripts/arrancar.js` directo, sin
+ * pasar por npm, asi que node_modules/.bin NO esta en el PATH. Un comando
+ * suelto como 'cloudflared' da ENOENT y el tunel no abre nunca: justo por el
+ * unico camino que usa el profesor.
+ */
+describe('El binario de cloudflared', () => {
+  test('se resuelve por ruta absoluta y no por el PATH', () => {
+    const ruta = rutaDelBinario();
+    assert.ok(path.isAbsolute(ruta), `debe ser absoluta, es: ${ruta}`);
+    assert.match(path.basename(ruta), /^cloudflared(\.exe)?$/);
+  });
+
+  test('la ruta apunta al paquete instalado, no a una suposicion', () => {
+    const normalizada = rutaDelBinario().split(path.sep).join('/');
+    assert.ok(
+      normalizada.includes('node_modules/cloudflared/'),
+      `debe salir del paquete instalado, es: ${normalizada}`
+    );
+  });
+
+  test('el binario existe en disco', () => {
+    assert.ok(fs.existsSync(rutaDelBinario()), 'hace falta correr npm install en la raiz');
   });
 });

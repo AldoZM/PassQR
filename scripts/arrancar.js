@@ -12,7 +12,7 @@ import { fileURLToPath } from 'url';
 import { necesitaCompilar } from '../server/src/compilacionCliente.js';
 import { elegirIpDeLaRed } from '../server/src/redLocal.js';
 import { consejoDeInstalacion } from '../server/src/consejoDeInstalacion.js';
-import { abrirTunel, cerrarTunel } from '../server/src/tunel.js';
+import { abrirTunel, cerrarTunel, asegurarBinario } from '../server/src/tunel.js';
 
 const RAIZ = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const PUERTO = process.env.PORT || 3001;
@@ -89,6 +89,8 @@ async function main() {
   let urlPublica = null;
   paso('Abriendo el tunel publico (los alumnos entran por aqui)...');
   try {
+    // En un clon recien hecho el binario no esta todavia.
+    await asegurarBinario();
     const tunel = await abrirTunel({ puerto: PUERTO });
     urlPublica = tunel.url;
   } catch (err) {
