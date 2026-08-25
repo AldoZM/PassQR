@@ -36,14 +36,14 @@ Sistema moderno, rápido y seguro para pase de lista en clases universitarias y 
 ## 🚀 Cómo Iniciar el Proyecto
 
 ### Un solo botón (lo normal para dar clase)
-Doble clic en **`iniciar.bat`**. Eso solo:
+Doble clic en **`iniciar.bat`** (en Windows) o **`iniciar.command`** (en macOS). Eso solo:
 
 1. Instala lo que falte, la primera vez.
 2. Compila el cliente, pero solo si cambió algo desde el último build.
-3. Levanta **un único proceso en un único puerto** (`3001`): la API y la aplicación se sirven juntas.
+3. Abre un **túnel público seguro (HTTPS)** con `cloudflared` y levanta el servidor en el puerto `3001`.
 4. Abre el navegador en el panel del profesor y muestra en pantalla la dirección que alcanzan los alumnos.
 
-Un solo puerto que abrir en el firewall, y el QR apunta a esa misma dirección.
+El QR proyectado lleva una URL pública (`https://...trycloudflare.com`) que cambia en cada arranque. Si no hay conexión a internet o el túnel no abre, el sistema continúa en modo LAN como respaldo.
 
 ### Para desarrollar
 ```bash
@@ -66,28 +66,13 @@ Las rutas del profesor (crear clase, pase manual, borrar registros, historial, p
 
 ---
 
-## 📱 ¿Cómo probarlo con un celular real en clase o en casa?
+## 📱 ¿Cómo funciona el pase de lista con los alumnos?
 
-1. Conecta tu computadora y tu celular a la **misma red Wi-Fi**.
-2. En tu computadora, averigua tu IP local (ejemplo: `192.168.1.50`).
-3. En tu computadora (proyector), abre:
-   ```
-   http://localhost:5173
-   ```
-   y selecciona **Modo Profesor**.
-4. En el celular del alumno, abre en el navegador:
-   ```
-   http://192.168.1.50:5173
-   ```
-   y selecciona **Modo Alumno**.
-5. ¡Escanea el código del proyector desde el celular y verás cómo aparece en tiempo real en la pantalla del profesor!
-
----
-
-> [!IMPORTANT]
-> **El escáner integrado no funciona por `http://192.168.x.x`.** Chrome y Safari solo dan acceso a la cámara en contexto seguro (HTTPS o `localhost`), así que el botón de escanear dentro de la web falla en móvil mientras sirvas por HTTP plano.
->
-> El flujo que sí funciona es el del README: el alumno abre la **cámara nativa** de su teléfono, apunta al proyector y toca el enlace. Para habilitar el escáner integrado, usa `npm run tunnel` (que da una URL HTTPS) o despliega con HTTPS.
+1. El profesor inicia la clase desde el panel.
+2. El proyector muestra el código QR dinámico que contiene la URL pública del túnel (`https://...trycloudflare.com`).
+3. El alumno escanea el QR con la **cámara nativa** de su celular o desde el navegador. Al transmitirse por HTTPS, el escáner integrado cuenta con contexto seguro.
+4. **Cerca de red por IP pública**: el alumno debe salir a internet por la misma red (ej. Wi-Fi del campus) que la laptop del profesor. Si un alumno intenta registrarse desde otra red (como datos móviles), la cerca lo rechaza y notifica al panel del profesor para usar el **Pase Manual**.
+5. ¡El registro aparece en tiempo real en la pantalla del profesor con confirmación visual!
 
 ---
 

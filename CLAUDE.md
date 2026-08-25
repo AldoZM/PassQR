@@ -54,8 +54,15 @@ detectar `NODE_TEST_CONTEXT`.
   puede tumbar un pase de lista.
 - `server/src/clienteEstatico.js` — Express sirve `client/dist` después de `/api`, con fallback
   al `index.html`. Por eso hay un solo puerto.
+- `server/src/redLocal.js` — **el único lugar** que decide cuál es la IP de la LAN. Esa IP viaja
+  en el QR. Recibe la tabla de interfaces como parámetro para poder probar macOS desde Windows.
+- `server/src/tunel.js` — **el único lugar** que sabe de `cloudflared`. El servidor no lo lanza ni
+  lo conoce: `scripts/arrancar.js` abre el túnel y le pasa la URL por `URL_PUBLICA`.
+- `server/src/ipPublica.js` — de dónde viene una petición, y la cerca del ADR-27.
+  `CF-Connecting-IP` solo se respeta desde loopback; `X-Forwarded-For`, nunca. Si se relaja eso,
+  la cerca deja de servir para lo único que existe.
 
 ## Historial de decisiones
 
-`BITACORA.md` lleva 23 ADRs numerados con el porqué de cada decisión, incluidas las
+`BITACORA.md` lleva 27 ADRs numerados con el porqué de cada decisión, incluidas las
 vulnerabilidades corregidas. Si tomas una decisión de diseño, agrega el ADR siguiente.
